@@ -23,8 +23,9 @@ pub const RADIUS_SMALL: Rems = at_full_size(2.0);
 pub const RADIUS_MENU: Rems = at_full_size(5.0);
 
 pub const TITLE_BAR_HEIGHT: Rems = at_full_size(38.0);
-pub const PROFILE_PANE_WIDTH: Rems = at_full_size(212.0);
-pub const PROPERTY_PANE_WIDTH: Rems = at_full_size(312.0);
+pub const PROFILE_PANE_WIDTH: Rems = at_full_size(232.0);
+pub const PROPERTY_PANE_MIN_WIDTH: Rems = at_full_size(312.0);
+pub const PROPERTY_PANE_MAX_WIDTH: Rems = at_full_size(460.0);
 /// Keeps a useful viewport between the panes.
 pub const WIDE_LAYOUT_MIN_WIDTH: Rems = at_full_size(840.0);
 /// The share of the window height that the viewport takes above the properties.

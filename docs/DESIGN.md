@@ -101,9 +101,10 @@ Every interactive building block shows each state that applies to it, in the sam
 - The profile pane shows each profile as a row with the picture of its crosshair. The selected row has the "…" menu. The shortcuts, Start with Windows, Import, and Export are at the bottom, because they belong to no profile.
 - The viewport shows the crosshair in the center of a grid with one cell for each pixel. The rulers count the pixels from the center of the crosshair, and mark the part that it covers. While the user changes a length, the viewport measures it.
 - The status strip shows the background of the viewport, the size of the crosshair, the zoom, and the monitor.
-- The property pane has a section for the bars, the dot, the outline, and the position, in this order. Each property is a row with its label on the left and its control on the right, and all controls start on one line.
+- The property pane has a section for the bars, the dot, and the position, in this order. Each property is a row with its label on the left and its control on the right, and all controls start on one line.
 - A section with a switch shows only its heading and the switch while it is off.
-- The outline has one row that says around what the properties go: both parts, the bars, or the dot.
+- The outline is a group at the end of the section of its part, below a line and with its own switch, because each part has its own outline.
+- The window opens with a ratio of 11:6 and a square grid. The property pane takes the rest of the width within its limits, so that the grid stays square in other sizes.
 - A form opens where the user started it: Rename and Delete in the row of the profile, and Import and Export above their buttons. Never open a dialog.
 
 ### Controls
@@ -135,9 +136,9 @@ _Editable list: keep its entries current without confirmation, as [AGENTS.md](..
 - `src/settings_window/mod.rs`: the window, its layout, its open menu, and the state that it shows.
 - `src/settings_window/connection.rs`: the messages to and from the main process.
 - `src/settings_window/theme.rs`: the colors and the sizes, also for the tray menu.
-- `src/settings_window/assets.rs`: the font Geist, the icons of Lucide, and the pictures of the 2 shapes, from `assets/`.
+- `src/settings_window/assets.rs`: the font Geist, the icons of Lucide, and the pictures of the shapes and the bars, from `assets/`.
 - `src/settings_window/keyboard.rs`: `Control`, the base of every interactive building block, with keyboard focus, the focus ring, the scroll position that keeps the focus visible, and the role and name for screen readers.
-- `src/settings_window/controls/`: `button`, `primary_button`, `icon_button`, `disabled_icon_button`, `switch`, `option_button` in an `options_row`, `select_field`, `with_menu` for a control that opens a menu, `selection_bar`, `pointer_area` for a part that follows a drag, `row` for a label with its control, `wide_row` for one with a control at the right edge, `heading`, `swatch`, `notice`, `muted_text`, `toned_text`, `scroll_indicator`, and `text_tooltip`.
+- `src/settings_window/controls/`: `button`, `primary_button`, `icon_button`, `disabled_icon_button`, `switch`, `option_button` in an `options_row`, `select_field`, `with_menu` for a control that opens a menu, `selection_bar`, `pointer_area` for a part that follows a drag, `row` for a label with its control, `wide_row` for one with a control at the right edge, `heading`, `subheading` for a group in a section, `swatch`, `notice`, `muted_text`, `toned_text`, `scroll_indicator`, and `text_tooltip`.
 - `src/settings_window/title_bar.rs`: the menu of the app, Undo, Redo, Show in game, and the window buttons.
 - `src/settings_window/profile_pane.rs`: the rows of the profiles with their menu, and Start with Windows.
 - `src/settings_window/profile_forms.rs`: the forms that rename, delete, import, and export profiles.
@@ -146,7 +147,7 @@ _Editable list: keep its entries current without confirmation, as [AGENTS.md](..
 - `src/settings_window/measurement.rs`: the length that the viewport measures while the user changes it.
 - `src/settings_window/picture.rs`: the pictures of the viewport and the profiles, which it draws again only after a change.
 - `src/settings_window/notices.rs`: the notices above the viewport.
-- `src/settings_window/sections.rs`: the sections of the bars, the dot, and the outline.
+- `src/settings_window/sections.rs`: the sections of the bars and the dot, with the outline of each.
 - `src/settings_window/position.rs`: the section of the position, with the selection of the monitor.
 - `src/settings_window/value_field.rs`: the fields of a number and of a color code, with drag, arrow keys, and typing.
 - `src/settings_window/color_picker.rs`: the field of a color, and its picker with the color area, the hue strip, and the presets.

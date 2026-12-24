@@ -51,7 +51,7 @@ use shortcuts::ShortcutRecorder;
 use value_field::{NumberDrag, ValueEdit};
 
 /// At a text size of 100%. The window grows with the text size of Windows.
-const WINDOW_SIZE: Size<Pixels> = size(px(1200.0), px(820.0));
+const WINDOW_SIZE: Size<Pixels> = size(px(1320.0), px(720.0));
 const MIN_WINDOW_SIZE: Size<Pixels> = size(px(560.0), px(560.0));
 
 /// Runs until the user closes the window or the main process ends.
@@ -460,7 +460,7 @@ impl SettingsWindow {
 		let rem_size = window.rem_size();
 		let viewport = window.viewport_size();
 		let free_width = viewport.width - theme::PROFILE_PANE_WIDTH.to_pixels(rem_size);
-		let properties_width = theme::PROPERTY_PANE_WIDTH.to_pixels(rem_size);
+		let properties_width = properties_width(viewport, rem_size);
 		let is_wide =
 			viewport.width >= theme::WIDE_LAYOUT_MIN_WIDTH.to_pixels(rem_size);
 		let properties = self.render_properties(window, cx);
@@ -521,6 +521,22 @@ impl SettingsWindow {
 			.font_weight(theme::WEIGHT_TEXT)
 			.line_height(relative(theme::LINE_HEIGHT))
 	}
+}
+
+/// Leaves a square to the grid of the viewport, as far as the limits of the pane allow.
+fn properties_width(window: Size<Pixels>, rem_size: Pixels) -> Pixels {
+	let [title_bar, status_strip, ruler_height, ruler_width, profiles, min, max] = [
+		theme::TITLE_BAR_HEIGHT,
+		theme::STATUS_STRIP_HEIGHT,
+		theme::RULER_HEIGHT,
+		theme::RULER_WIDTH,
+		theme::PROFILE_PANE_WIDTH,
+		theme::PROPERTY_PANE_MIN_WIDTH,
+		theme::PROPERTY_PANE_MAX_WIDTH,
+	]
+	.map(|length| length.to_pixels(rem_size));
+	let grid_length = window.height - title_bar - status_strip - ruler_height;
+	(window.width - profiles - ruler_width - grid_length).clamp(min, max)
 }
 
 /// Digits of one width, so that a number does not move while it changes.
