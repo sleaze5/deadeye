@@ -34,7 +34,7 @@ application:
 - Settings window: GPUI `0.3`, the official crate of Zed, with no WebView, `image` `0.25` for the pictures of the crosshairs, and `async-channel` `2` for the messages of the main process
 - Settings and messages: `serde` and `serde_json`
 - Build: `winresource`, which embeds the Windows version resource from `src/metadata.rs` and the icon
-- Font and icons of the UI: Onest and Lucide, in `assets/`, with their licenses
+- Font and icons of the UI: Geist and Lucide, in `assets/`, with their licenses
 - Icon of the app: `resvg` and `ico` in `xtask`
 
 Use this stack. Do not add a dependency when the stack can solve the problem. Justify a necessary addition in the change summary, and check its license as [CI_CD.md](./docs/CI_CD.md#dependencies) describes.
