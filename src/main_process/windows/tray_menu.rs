@@ -382,16 +382,14 @@ impl Metrics {
 	}
 }
 
-/// Opens toward the middle of the monitor and stays off the taskbar.
+/// Opens to the right of the icon, and above it in the lower half of the monitor. The
+/// menu moves as far as it needs to stay on the monitor and off the taskbar.
 fn place_near(anchor: POINT, size: SIZE, work_area: RECT) -> POINT {
-	let place = |anchor: i32, length: i32, start: i32, end: i32| {
-		let is_in_second_half = anchor > i32::midpoint(start, end);
-		let wanted = if is_in_second_half { anchor - length } else { anchor };
-		wanted.min(end - length).max(start)
-	};
+	let is_in_lower_half = anchor.y > i32::midpoint(work_area.top, work_area.bottom);
+	let top = if is_in_lower_half { anchor.y - size.cy } else { anchor.y };
 	POINT {
-		x: place(anchor.x, size.cx, work_area.left, work_area.right),
-		y: place(anchor.y, size.cy, work_area.top, work_area.bottom),
+		x: anchor.x.min(work_area.right - size.cx).max(work_area.left),
+		y: top.min(work_area.bottom - size.cy).max(work_area.top),
 	}
 }
 
