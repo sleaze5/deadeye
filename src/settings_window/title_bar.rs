@@ -8,7 +8,7 @@ use gpui::{
 use super::assets::Icon;
 use super::controls::{
 	MenuPlacement, MenuSetup, SelectOption, disabled_icon_button, icon, icon_button,
-	switch,
+	switch, text_tooltip,
 };
 use super::keyboard::Control;
 use super::{MenuId, SettingsWindow, theme};
@@ -28,6 +28,14 @@ impl SettingsWindow {
 			.on_click(cx.listener(move |settings_window, _, _, _| {
 				settings_window.send(Action::ShowCrosshair { is_shown: !is_shown });
 			}));
+		let labeled_show = div()
+			.id("show-in-game")
+			.flex()
+			.items_center()
+			.gap_1p5()
+			.tooltip(text_tooltip("Shows or hides the crosshair on your monitor"))
+			.child("Show in game")
+			.child(show);
 		// Without occlusion, a press on a control would drag the window.
 		let controls = || div().flex().flex_none().items_center().occlude();
 		div()
@@ -50,7 +58,7 @@ impl SettingsWindow {
 			)
 			.child(controls().pl_2().gap_1p5().children(self.render_history(cx)))
 			.child(div().flex_1())
-			.child(controls().gap_1p5().mr_4().child("Show in game").child(show))
+			.child(controls().mr_4().child(labeled_show))
 			.child(controls().h_full().children(caption_buttons(window)))
 	}
 
