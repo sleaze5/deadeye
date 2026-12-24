@@ -28,9 +28,9 @@ application:
 
 ## Technology stack
 
-- Language: Rust `1.100.1`, pinned in `rust-toolchain.toml`, edition 2024
+- Language: Rust, edition 2024, at the version that `rust-toolchain.toml` pins
 - Workspace: one package, `deadeye`, with a library and the binary, and the `xtask` member
-- Main process: `windows-sys` `0.61` for the overlay, the tray icon, the tray menu, and the shortcuts
+- Main process: `windows-sys` `0.101` for the overlay, the tray icon, the tray menu, and the shortcuts
 - Settings window: GPUI `0.3`, the official crate of Zed, with no WebView, `image` `0.25` for the pictures of the crosshairs, and `async-channel` `2` for the messages of the main process
 - Settings and messages: `serde` and `serde_json`
 - Build: `winresource`, which embeds the Windows version resource from `src/metadata.rs` and the icon
