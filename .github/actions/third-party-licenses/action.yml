@@ -1,5 +1,5 @@
 name: Collect the third-party licenses
-description: Writes the license texts of every crate in the release, and fails on a license that about.toml does not accept.
+description: Writes the license texts of every crate, the font, and the icons in the release, and fails on a license that about.toml does not accept.
 
 inputs:
   output:
@@ -16,6 +16,12 @@ runs:
 
     - name: Write the license file
       shell: bash
-      run: cargo about generate --locked --fail about.hbs --output-file "$OUTPUT"
+      run: |
+        cargo about generate --locked --fail about.hbs --output-file "$OUTPUT"
+        separator=$(printf '=%.0s' {1..80})
+        for asset in "Onest font:assets/fonts/OFL.txt" "Lucide icons:assets/icons/LICENSE"; do
+          printf '\n%s\n%s\n\n' "$separator" "${asset%%:*}" >> "$OUTPUT"
+          cat "${asset#*:}" >> "$OUTPUT"
+        done
       env:
         OUTPUT: ${{ inputs.output }}

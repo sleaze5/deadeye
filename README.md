@@ -56,4 +56,4 @@ Deadeye is released under the [MIT License](LICENSE).
 
 Copyright (c) 2026 sleaze
 
-The app includes third-party crates that keep their own licenses. See `THIRD_PARTY_LICENSES.txt` in each release.
+The app includes third-party crates, the [Onest](https://github.com/googlefonts/onest) font, and icons of [Lucide](https://lucide.dev), which keep their own licenses. See `THIRD_PARTY_LICENSES.txt` in each release.
