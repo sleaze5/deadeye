@@ -1,28 +1,68 @@
 [package]
 authors = [ "sleaze" ]
-description = "Lightweight, customizable crosshair overlay"
+description = "A lightweight, customizable crosshair overlay for Windows."
 edition = "2024"
 license = "MIT"
 name = "deadeye"
 publish = false
 repository = "https://github.com/sleaze5/deadeye"
-version = "1.0.0"
+rust-version = "1.100"
+version = "2.0.0"
 
 [workspace]
 members = [ "xtask" ]
 
 [dependencies]
+async-channel = "2.5.0"
+gpui = { version = "0.3.0", default-features = false }
+gpui_platform = { version = "0.3.0", default-features = false }
+# GPUI takes the pixels of an image in the frames of this crate.
+image = { version = "0.25.10", default-features = false }
 serde = { version = "1.0.229", features = [ "derive" ] }
 serde_json = "1.0.151"
-windows-sys = { version = "0.61.2", features = [ "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging" ] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+	"Win32_Foundation",
+	"Win32_Graphics_Dwm",
+	"Win32_Graphics_Gdi",
+	"Win32_Security",
+	"Win32_System_LibraryLoader",
+	"Win32_System_Registry",
+	"Win32_System_Threading",
+	"Win32_UI_Controls",
+	"Win32_UI_HiDpi",
+	"Win32_UI_Input_KeyboardAndMouse",
+	"Win32_UI_Shell",
+	"Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { version = "0.3.0", default-features = false, features = [ "x11" ] }
 
 [build-dependencies]
-embed-resource = "3.0.12"
+winresource = "0.1.34"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+cast_precision_loss = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+undocumented_unsafe_blocks = "deny"
 
 [profile.release]
 codegen-units = 1
 lto = true
-panic = "abort"
 strip = true
 
 [profile.dev.package.xtask]

@@ -1,0 +1,83 @@
+# sccache caches crates, because two GPUI target directories exceed the 10 GB limit.
+name: Set up Rust
+description: Prepares the drive, the toolchain, and the caches for one task.
+
+inputs:
+  needs-compilation:
+    description: Whether the task compiles the app. The format check does not.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Create a dev drive, which skips most file system filters
+      if: runner.os == 'Windows'
+      uses: samypr100/setup-dev-drive@v4
+      with:
+        drive-size: 40GB
+        trusted-dev-drive: true
+        env-mapping: |
+          CARGO_HOME,{{ DEV_DRIVE }}/.cargo
+          RUSTUP_HOME,{{ DEV_DRIVE }}/.rustup
+          CARGO_TARGET_DIR,{{ DEV_DRIVE }}/target
+
+    - name: Turn off real-time scanning of the files that the compiler writes
+      if: runner.os == 'Windows'
+      shell: pwsh
+      # A refusal only slows the build.
+      run: |
+        try { Set-MpPreference -DisableRealtimeMonitoring $true }
+        catch { Write-Output "Real-time scanning stays on: $_" }
+
+    - name: Put Cargo on the path
+      if: runner.os == 'Windows'
+      shell: bash
+      run: echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+
+    - name: Install the toolchain of rust-toolchain.toml
+      shell: bash
+      run: |
+        if ! command -v rustup >/dev/null; then
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --default-toolchain none --profile minimal --no-modify-path
+        fi
+        rustup toolchain install
+
+    - name: Start sccache
+      if: inputs.needs-compilation == 'true'
+      uses: mozilla-actions/sccache-action@v0.0.11
+
+    - name: Use sccache
+      if: inputs.needs-compilation == 'true'
+      shell: bash
+      run: |
+        echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+        echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+
+    - name: Install the LLVM tools that cargo-xwin compiles C code with
+      if: runner.os == 'Linux' && inputs.needs-compilation == 'true'
+      shell: bash
+      run: sudo apt-get install -y --no-install-recommends clang lld llvm
+
+    - name: Install cargo-xwin, which checks the Windows target on Linux
+      if: runner.os == 'Linux' && inputs.needs-compilation == 'true'
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-xwin@0.24.2
+
+    - name: Restore the Windows SDK that cargo-xwin downloads
+      if: runner.os == 'Linux' && inputs.needs-compilation == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/cargo-xwin
+        key: cargo-xwin-0.24.2
+
+    - name: Restore the Cargo caches
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        # Every task needs the same sources.
+        shared-key: cargo
+        cache-targets: false
+        cache-on-failure: true
+        # Only main saves, so the 10 GB limit keeps the caches that later runs use.
+        save-if: ${{ github.ref == 'refs/heads/main' }}

@@ -1,62 +1,146 @@
 name: Release
 
 on:
-    push:
-        branches:
-            - main
-        paths:
-            - Cargo.toml
-    workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [Cargo.toml]
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Build the release from any branch without publishing it
+        type: boolean
+        default: false
 
 permissions:
-    contents: write
+  contents: read
 
 concurrency:
-    group: release
+  group: release
+  cancel-in-progress: false
 
 jobs:
-    release:
-        runs-on: windows-latest
-        defaults:
-            run:
-                shell: bash
+  version:
+    name: Read the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the version of Cargo.toml and check that its tag is free
+        id: version
         env:
-            GH_TOKEN: ${{ github.token }}
-            TARGET: x86_64-pc-windows-msvc
-        steps:
-            - uses: actions/checkout@v5
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry-run || false }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "Run the release from main." >&2
+            exit 1
+          fi
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Version $version is not MAJOR.MINOR.PATCH with an optional -PRERELEASE suffix." >&2
+            exit 1
+          fi
+          tag="v$version"
+          # Only a confirmed 404 means that the tag is free. gh release create would attach the
+          # release to an existing tag and ignore --target.
+          if output=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" 2>&1); then
+            echo "::notice::$tag is already released. Change the version in Cargo.toml to release."
+            build=$DRY_RUN
+          elif grep -q "HTTP 404" <<< "$output"; then
+            build=true
+          else
+            printf 'Could not check whether tag %s exists:\n%s\n' "$tag" "$output" >&2
+            exit 1
+          fi
+          case "$version" in
+            *-*) prerelease=true ;;
+            *) prerelease=false ;;
+          esac
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "prerelease=$prerelease"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
 
-            - name: Read version
-              id: version
-              run: |
-                  version=$(cargo metadata --no-deps --format-version 1 \
-                    | jq -r '.packages[] | select(.name == "deadeye") | .version')
-                  echo "tag=v$version" >> "$GITHUB_OUTPUT"
-                  if gh release view "v$version" > /dev/null 2>&1; then
-                    echo "Release v$version already exists, skipping."
-                    echo "exists=true" >> "$GITHUB_OUTPUT"
-                  fi
+  ci:
+    name: CI
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
 
-            - uses: dtolnay/rust-toolchain@stable
-              if: steps.version.outputs.exists != 'true'
-              with:
-                  targets: ${{ env.TARGET }}
+  publish:
+    name: ${{ inputs.dry-run && 'Build' || 'Build and publish' }} ${{ needs.version.outputs.tag }}
+    needs: [version, ci]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_NET_RETRY: "10"
+      TAG: ${{ needs.version.outputs.tag }}
+      EXECUTABLE: deadeye-${{ needs.version.outputs.version }}-amd64.exe
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+    steps:
+      # Without the token in the checkout, no build script can read it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-            - name: Test
-              if: steps.version.outputs.exists != 'true'
-              run: cargo test --locked --package deadeye --target "$TARGET"
+      - uses: ./.github/actions/setup-rust
 
-            - name: Build
-              if: steps.version.outputs.exists != 'true'
-              run: |
-                  cargo build --release --locked --package deadeye --target "$TARGET"
-                  cp "target/$TARGET/release/deadeye.exe" "deadeye-${{ steps.version.outputs.tag }}.exe"
+      - name: Build the release executable
+        run: cargo build --release --locked --package deadeye
 
-            - name: Publish
-              if: steps.version.outputs.exists != 'true'
-              run: |
-                  gh release create "${{ steps.version.outputs.tag }}" \
-                    "deadeye-${{ steps.version.outputs.tag }}.exe" \
-                    --target "$GITHUB_SHA" \
-                    --title "Deadeye ${{ steps.version.outputs.tag }}" \
-                    --generate-notes
+      - name: Collect the release files
+        run: |
+          set -euo pipefail
+          target=$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)
+          mkdir -p "$RUNNER_TEMP/release"
+          cp "$target/release/deadeye.exe" "$RUNNER_TEMP/release/$EXECUTABLE"
+          cp LICENSE "$RUNNER_TEMP/release/"
+
+      - uses: ./.github/actions/third-party-licenses
+        with:
+          output: ${{ runner.temp }}/release/THIRD_PARTY_LICENSES.txt
+
+      - name: Publish the release
+        if: ${{ !inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release="$RUNNER_TEMP/release"
+          arguments=(
+            release create "$TAG"
+            "$release/$EXECUTABLE"
+            "$release/LICENSE"
+            "$release/THIRD_PARTY_LICENSES.txt"
+            --target "$GITHUB_SHA"
+            --title "$TAG"
+            --generate-notes
+          )
+          if [ "$PRERELEASE" = true ]; then
+            arguments+=(--prerelease)
+          fi
+          notes=".github/release-notes/$TAG.md"
+          if [ -f "$notes" ]; then
+            arguments+=(--notes-file "$notes")
+          fi
+          gh "${arguments[@]}"
