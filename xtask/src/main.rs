@@ -6,12 +6,10 @@ use std::process::{Command, ExitCode};
 
 use ico::{IconDir, IconDirEntry, IconImage, ResourceType};
 use image::RgbaImage;
-use image::imageops::{self, FilterType};
 use resvg::{tiny_skia, usvg};
 
-const ICON_SIZES: [u32; 15] =
-	[16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256];
-const SOURCE_RENDER_SIZE: u32 = ICON_SIZES[ICON_SIZES.len() - 1] * 4;
+const ICON_SIZES: [u32; 16] =
+	[16, 20, 24, 28, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256];
 const USAGE: &str = "Usage: cargo xtask <task>
 
 Tasks:
@@ -105,23 +103,16 @@ fn icon() -> Result {
 	let source = assets.join("icon.svg");
 	let output = assets.join("icon.ico");
 
-	let source_render = render_svg(&source, SOURCE_RENDER_SIZE)?;
 	let mut icon = IconDir::new(ResourceType::Icon);
 	for size in ICON_SIZES {
-		let resized_frame = unpremultiply(imageops::resize(
-			&source_render,
-			size,
-			size,
-			FilterType::Lanczos3,
-		));
-		let image = IconImage::from_rgba_data(size, size, resized_frame.into_raw());
+		let frame = unpremultiply(render_svg(&source, size)?);
+		let image = IconImage::from_rgba_data(size, size, frame.into_raw());
 		icon.add_entry(IconDirEntry::encode_as_png(&image)?);
 	}
 	icon.write(File::create(&output)?)?;
 	verify_icon_sizes(&output)?;
 
 	println!("Created {}", output.display());
-	println!("Source render: {SOURCE_RENDER_SIZE}x{SOURCE_RENDER_SIZE}");
 	println!("Embedded sizes: {ICON_SIZES:?}");
 	Ok(())
 }
