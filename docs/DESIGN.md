@@ -106,7 +106,7 @@ Every interactive building block shows each state that applies to it, in the sam
 ### Controls
 
 - A number has its label on the left, its value on the right, and a slider below. The user can click the value to type it. Reset appears next to a value that differs from its default, on hover or keyboard focus. "Reset crosshair" in the menu does the same for all values.
-- The position has two number fields and a pad with a button for one pixel in each direction.
+- The horizontal and the vertical position each have a value, with a button for one pixel less and one for one pixel more.
 - A choice with up to 4 options shows each option as a button, with a picture when a picture says more than the word. A choice with more options is a select.
 - A color has a row of presets, and a pencil that opens the color picker below it.
 - A select opens on Enter, Space, or an arrow. Arrows, Home, and End move in its menu, Enter selects, and Escape closes it.
