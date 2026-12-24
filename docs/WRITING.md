@@ -166,13 +166,18 @@ Each entry gives a term and its meaning. The words after "Not:" must not name th
 - gap: The distance from the center to the start of each bar. Not: offset (for the gap), spacing.
 - outline: The border around the bars or the dot. Not: border, stroke, shadow.
 - opacity: How much a part covers what is behind it, from 0% to 100%. Not: transparency, alpha (in UI text).
-- shape: Rounded or Sharp corners. Not: style, corner radius (in UI text).
-- offset: The distance of the crosshair from the center of the monitor, horizontal and vertical. In UI text, write "position". Not: nudge.
+- side: Top, Bottom, Left, or Right, where the crosshair can have a bar. Not: arm, direction.
+- shape: Rounded or Sharp corners. The label in the settings window is "Corners". Not: style, corner radius (in UI text).
+- offset: The distance of the crosshair from the center of the monitor, horizontal (X) and vertical (Y). Not: nudge.
+- position: The monitor of the crosshair, its offset, and whether it follows the scaling. Not: placement, location.
 - preview: The enlarged picture of the crosshair in the settings window. Not: demo, sample.
-- stage: In code and documents only: the large area of the settings window that shows the preview. Not: canvas (for the area), viewport.
+- viewport: In code and documents only: the area of the settings window that shows the preview on a grid. Not: canvas (for the area), stage.
+- ruler: In code and documents only: the scale at an edge of the viewport, which counts the pixels from the center. Not: axis.
+- zoom: How many times larger than on the monitor the preview is, such as 16×. Not: scale, magnification.
 - background: The color behind the preview, which imitates a place in a game. Not: scene, backdrop.
-- section: A part of the inspector that folds, such as Bars or Position. Not: panel, tab, accordion.
-- tile: The picture of a profile that selects it. Not: card (for a profile), thumbnail (in UI text).
+- property: In code and documents only: a value of the crosshair that the user changes, with its row. Not: attribute, parameter.
+- section: The properties of one part of the crosshair, such as Bars or Position. Not: panel, tab, accordion.
+- silhouette: In code and documents only: the picture of a crosshair in one color, in a list of profiles. Not: thumbnail, icon (for a crosshair).
 - profile: A saved crosshair with its position. Not: preset (for a profile), config, theme.
 - preset: A built-in color in the color picker. Not: profile (for a preset), swatch.
 

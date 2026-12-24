@@ -10,7 +10,7 @@ _Editable list: keep its entries current without confirmation, as [AGENTS.md](..
 
 - `src/lib.rs`: the library. It never imports GPUI or a window API.
     - `crosshair`: the bars, the dot, and the offset, with the range of each value.
-    - `render`: the picture of a crosshair at a scale, enlarged for the preview, or reduced for a tile.
+    - `render`: the picture of a crosshair at a scale, enlarged for the preview, or as a silhouette for a list, and the edges of its bars.
     - `canvas`: a picture that the tray menu fills with rounded areas and crosshairs.
     - `profiles`: the saved crosshairs, with one file for each profile, and the versioned export format that imports one profile or all of them.
     - `settings`: persistence of the app settings, and the actions that a shortcut can run.
