@@ -7,9 +7,8 @@ use gpui::{
 use super::theme;
 
 const REVEAL_MARGIN: Pixels = px(16.0);
-const FOCUS_RING_WIDTH: Pixels = px(2.0);
-/// Leaves a gap of one pixel between the control and its ring.
-const FOCUS_RING_DISTANCE: Pixels = px(5.0);
+/// The distance from the edge of the control to the outer edge of its ring.
+const FOCUS_RING_DISTANCE: Pixels = px(3.0);
 
 pub struct KeyboardNavigation {
 	is_focus_visible: bool,
@@ -49,7 +48,8 @@ impl KeyboardNavigation {
 pub struct Control {
 	id: ElementId,
 	element: Stateful<Div>,
-	focus_part: Option<Box<dyn FnOnce(bool) -> Div>>,
+	ring_distance: Pixels,
+	has_focus_ring: bool,
 }
 
 impl Control {
@@ -61,12 +61,23 @@ impl Control {
 	) -> Self {
 		let id = id.into();
 		let element = div().id(id.clone()).role(role).aria_label(label).relative();
-		Self { element: build(element), id, focus_part: None }
+		Self {
+			element: build(element),
+			id,
+			ring_distance: FOCUS_RING_DISTANCE,
+			has_focus_ring: true,
+		}
 	}
 
-	/// Shows the focus on a part of the control, such as the thumb of a slider.
-	pub fn focus_part(mut self, part: impl FnOnce(bool) -> Div + 'static) -> Self {
-		self.focus_part = Some(Box::new(part));
+	/// Shows the focus inside the control, which touches the edge of its area.
+	pub fn focus_inside(mut self) -> Self {
+		self.ring_distance = px(0.0);
+		self
+	}
+
+	/// For a control that already looks active, such as a field with a caret.
+	pub fn without_focus_ring(mut self) -> Self {
+		self.has_focus_ring = false;
 		self
 	}
 
@@ -89,34 +100,25 @@ impl RenderOnce for Control {
 			&& cx.global::<KeyboardNavigation>().is_focus_visible;
 		let mut element = self.element;
 		let radius = element.style().corner_radii.top_left.unwrap_or_default();
-		let has_focus_part = self.focus_part.is_some();
+		let ring_distance = self.ring_distance;
+		let has_focus_ring = self.has_focus_ring;
 		element
 			.track_focus(&focus)
 			.when(is_focus_visible, |control| control.opacity(1.0))
-			.children(self.focus_part.map(|part| part(is_focus_visible)))
-			.when(is_focus_visible && !has_focus_part, |control| {
-				control.child(focus_ring(radius, window))
+			.when(is_focus_visible && has_focus_ring, |control| {
+				control.child(focus_ring(radius, ring_distance, window))
 			})
 			.child(reveal_when_focused(focus))
 	}
 }
 
-/// A white ring with a dark edge, which stands out on every background of the stage.
-pub fn focus_ring(radius: AbsoluteLength, window: &Window) -> Div {
-	let radius = radius.to_pixels(window.rem_size());
+fn focus_ring(radius: AbsoluteLength, distance: Pixels, window: &Window) -> Div {
 	div()
 		.absolute()
-		.inset(-FOCUS_RING_DISTANCE)
-		.rounded(radius + FOCUS_RING_DISTANCE)
-		.border(FOCUS_RING_WIDTH)
-		.border_color(theme::window_background())
-		.child(
-			div()
-				.size_full()
-				.rounded(radius + FOCUS_RING_DISTANCE - FOCUS_RING_WIDTH)
-				.border(FOCUS_RING_WIDTH)
-				.border_color(theme::text()),
-		)
+		.inset(-distance)
+		.rounded(radius.to_pixels(window.rem_size()) + distance)
+		.border(theme::FOCUS_RING_WIDTH)
+		.border_color(theme::text())
 }
 
 fn reveal_when_focused(focus: FocusHandle) -> impl IntoElement {

@@ -13,6 +13,14 @@ pub enum Part {
 	Dot,
 }
 
+/// The outlines that one property changes together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum OutlineScope {
+	Both,
+	Bars,
+	Dot,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NumberField {
 	Length,
@@ -20,8 +28,8 @@ pub enum NumberField {
 	Gap,
 	Size,
 	Opacity(Part),
-	OutlineThickness(Part),
-	OutlineOpacity(Part),
+	OutlineThickness(OutlineScope),
+	OutlineOpacity(OutlineScope),
 	HorizontalOffset,
 	VerticalOffset,
 }
@@ -29,7 +37,7 @@ pub enum NumberField {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ColorField {
 	Fill(Part),
-	Outline(Part),
+	Outline(OutlineScope),
 }
 
 impl Part {
@@ -60,11 +68,23 @@ impl Part {
 			Self::Dot => crosshair.dot.shape = shape,
 		}
 	}
+}
 
-	pub fn outline(self, crosshair: &mut Crosshair) -> &mut Outline {
+impl OutlineScope {
+	/// The outline of the bars stands for both.
+	pub fn get(self, crosshair: &Crosshair) -> Outline {
 		match self {
-			Self::Bars => &mut crosshair.bars.outline,
-			Self::Dot => &mut crosshair.dot.outline,
+			Self::Both | Self::Bars => crosshair.bars.outline,
+			Self::Dot => crosshair.dot.outline,
+		}
+	}
+
+	pub fn set(self, crosshair: &mut Crosshair, outline: Outline) {
+		if self != Self::Dot {
+			crosshair.bars.outline = outline;
+		}
+		if self != Self::Bars {
+			crosshair.dot.outline = outline;
 		}
 	}
 }
@@ -77,12 +97,12 @@ impl NumberField {
 			Self::Gap => "Gap",
 			Self::Size => "Size",
 			Self::Opacity(_) | Self::OutlineOpacity(_) => "Opacity",
-			Self::HorizontalOffset => "Horizontal",
-			Self::VerticalOffset => "Vertical",
+			Self::HorizontalOffset => "X",
+			Self::VerticalOffset => "Y",
 		}
 	}
 
-	/// Names the setting without its card, for screen readers.
+	/// Names the property without its section, for screen readers.
 	pub fn full_label(self) -> &'static str {
 		match self {
 			Self::Length => "Length of the bars",
@@ -91,14 +111,22 @@ impl NumberField {
 			Self::Size => "Size of the dot",
 			Self::Opacity(Part::Bars) => "Opacity of the bars",
 			Self::Opacity(Part::Dot) => "Opacity of the dot",
-			Self::OutlineThickness(Part::Bars) => {
+			Self::OutlineThickness(OutlineScope::Both) => "Thickness of the outlines",
+			Self::OutlineThickness(OutlineScope::Bars) => {
 				"Thickness of the outline of the bars"
 			},
-			Self::OutlineThickness(Part::Dot) => "Thickness of the outline of the dot",
-			Self::OutlineOpacity(Part::Bars) => "Opacity of the outline of the bars",
-			Self::OutlineOpacity(Part::Dot) => "Opacity of the outline of the dot",
-			Self::HorizontalOffset => "Horizontal position",
-			Self::VerticalOffset => "Vertical position",
+			Self::OutlineThickness(OutlineScope::Dot) => {
+				"Thickness of the outline of the dot"
+			},
+			Self::OutlineOpacity(OutlineScope::Both) => "Opacity of the outlines",
+			Self::OutlineOpacity(OutlineScope::Bars) => {
+				"Opacity of the outline of the bars"
+			},
+			Self::OutlineOpacity(OutlineScope::Dot) => {
+				"Opacity of the outline of the dot"
+			},
+			Self::HorizontalOffset => "Horizontal offset",
+			Self::VerticalOffset => "Vertical offset",
 		}
 	}
 
@@ -122,28 +150,40 @@ impl NumberField {
 	}
 
 	pub fn get(self, crosshair: &Crosshair) -> i32 {
-		// The copy lets both directions share one path to the value.
-		let mut crosshair = *crosshair;
-		*self.slot(&mut crosshair)
+		match self {
+			Self::Length => crosshair.bars.length_px,
+			Self::Thickness => crosshair.bars.thickness_px,
+			Self::Gap => crosshair.bars.gap_px,
+			Self::Size => crosshair.dot.size_px,
+			Self::Opacity(Part::Bars) => crosshair.bars.opacity_percent,
+			Self::Opacity(Part::Dot) => crosshair.dot.opacity_percent,
+			Self::OutlineThickness(scope) => scope.get(crosshair).thickness_px,
+			Self::OutlineOpacity(scope) => scope.get(crosshair).opacity_percent,
+			Self::HorizontalOffset => crosshair.offset.x_px,
+			Self::VerticalOffset => crosshair.offset.y_px,
+		}
 	}
 
 	pub fn set(self, crosshair: &mut Crosshair, value: i32) {
 		let range = self.range();
-		*self.slot(crosshair) = value.clamp(*range.start(), *range.end());
-	}
-
-	fn slot(self, crosshair: &mut Crosshair) -> &mut i32 {
+		let value = value.clamp(*range.start(), *range.end());
 		match self {
-			Self::Length => &mut crosshair.bars.length_px,
-			Self::Thickness => &mut crosshair.bars.thickness_px,
-			Self::Gap => &mut crosshair.bars.gap_px,
-			Self::Size => &mut crosshair.dot.size_px,
-			Self::Opacity(Part::Bars) => &mut crosshair.bars.opacity_percent,
-			Self::Opacity(Part::Dot) => &mut crosshair.dot.opacity_percent,
-			Self::OutlineThickness(part) => &mut part.outline(crosshair).thickness_px,
-			Self::OutlineOpacity(part) => &mut part.outline(crosshair).opacity_percent,
-			Self::HorizontalOffset => &mut crosshair.offset.x_px,
-			Self::VerticalOffset => &mut crosshair.offset.y_px,
+			Self::Length => crosshair.bars.length_px = value,
+			Self::Thickness => crosshair.bars.thickness_px = value,
+			Self::Gap => crosshair.bars.gap_px = value,
+			Self::Size => crosshair.dot.size_px = value,
+			Self::Opacity(Part::Bars) => crosshair.bars.opacity_percent = value,
+			Self::Opacity(Part::Dot) => crosshair.dot.opacity_percent = value,
+			Self::OutlineThickness(scope) => {
+				let outline = scope.get(crosshair);
+				scope.set(crosshair, Outline { thickness_px: value, ..outline });
+			},
+			Self::OutlineOpacity(scope) => {
+				let outline = scope.get(crosshair);
+				scope.set(crosshair, Outline { opacity_percent: value, ..outline });
+			},
+			Self::HorizontalOffset => crosshair.offset.x_px = value,
+			Self::VerticalOffset => crosshair.offset.y_px = value,
 		}
 	}
 }
@@ -153,25 +193,28 @@ impl ColorField {
 		match self {
 			Self::Fill(Part::Bars) => "Color of the bars",
 			Self::Fill(Part::Dot) => "Color of the dot",
-			Self::Outline(Part::Bars) => "Color of the outline of the bars",
-			Self::Outline(Part::Dot) => "Color of the outline of the dot",
+			Self::Outline(OutlineScope::Both) => "Color of the outlines",
+			Self::Outline(OutlineScope::Bars) => "Color of the outline of the bars",
+			Self::Outline(OutlineScope::Dot) => "Color of the outline of the dot",
 		}
 	}
 
 	pub fn get(self, crosshair: &Crosshair) -> Color {
-		let mut crosshair = *crosshair;
-		*self.slot(&mut crosshair)
+		match self {
+			Self::Fill(Part::Bars) => crosshair.bars.color,
+			Self::Fill(Part::Dot) => crosshair.dot.color,
+			Self::Outline(scope) => scope.get(crosshair).color,
+		}
 	}
 
 	pub fn set(self, crosshair: &mut Crosshair, color: Color) {
-		*self.slot(crosshair) = color;
-	}
-
-	fn slot(self, crosshair: &mut Crosshair) -> &mut Color {
 		match self {
-			Self::Fill(Part::Bars) => &mut crosshair.bars.color,
-			Self::Fill(Part::Dot) => &mut crosshair.dot.color,
-			Self::Outline(part) => &mut part.outline(crosshair).color,
+			Self::Fill(Part::Bars) => crosshair.bars.color = color,
+			Self::Fill(Part::Dot) => crosshair.dot.color = color,
+			Self::Outline(scope) => {
+				let outline = scope.get(crosshair);
+				scope.set(crosshair, Outline { color, ..outline });
+			},
 		}
 	}
 }

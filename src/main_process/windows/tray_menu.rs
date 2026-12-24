@@ -2,11 +2,12 @@ mod painter;
 
 use deadeye::canvas::Area;
 use deadeye::profiles::Profile;
+use gpui::{Pixels, Rems};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 	TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME,
-	VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_UP,
+	VK_RETURN, VK_SPACE, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
 	DefWindowProcW, DestroyWindow, SW_SHOW, SetForegroundWindow, ShowWindow,
@@ -21,12 +22,9 @@ use super::native_window::{create_window, present};
 use super::{high_word, low_word};
 use crate::platform::text_scale_factor;
 use crate::settings_window::theme;
-use painter::{Fonts, Painter};
+use painter::{MenuFont, Painter};
 
-const COLUMN_COUNT: usize = 2;
-const MAX_TILE_ROWS: usize = 3;
-/// The rows for the crosshair, the start with Windows, the settings, and the exit.
-const ROW_COUNT: f32 = 4.0;
+const MAX_PROFILE_ROWS: usize = 10;
 
 pub struct MenuContent {
 	pub is_crosshair_shown: bool,
@@ -68,10 +66,10 @@ pub struct TrayMenu {
 	position: POINT,
 	size: SIZE,
 	metrics: Metrics,
-	fonts: Fonts,
-	/// The most rows of profiles that fit on the monitor.
-	max_tile_rows: usize,
-	first_tile_row: usize,
+	font: MenuFont,
+	/// The most profiles that fit on the monitor. The others need scrolling.
+	max_visible_profiles: usize,
+	first_visible_profile: usize,
 	highlighted: Option<usize>,
 	is_keyboard_used: bool,
 }
@@ -85,13 +83,20 @@ struct Metrics {
 
 enum Item {
 	Switch { label: &'static str, is_on: bool, command: MenuCommand },
-	Tile { profile: Profile, is_selected: bool },
+	Profile { profile: Profile, is_selected: bool },
 	Command { label: &'static str, command: MenuCommand },
 }
 
 struct PlacedItem {
 	item: Item,
 	area: Area,
+}
+
+struct Layout {
+	items: Vec<PlacedItem>,
+	/// The lines between the groups of items.
+	separators: Vec<Area>,
+	height: f32,
 }
 
 impl TrayMenu {
@@ -117,12 +122,13 @@ impl TrayMenu {
 			position: anchor,
 			size: SIZE::default(),
 			metrics,
-			fonts: Fonts::load(metrics),
-			max_tile_rows: metrics.count_tile_rows(work_height),
-			first_tile_row: 0,
+			font: MenuFont::load(metrics),
+			max_visible_profiles: 1,
+			first_visible_profile: 0,
 			highlighted: None,
 			is_keyboard_used: false,
 		};
+		menu.max_visible_profiles = menu.count_visible_profiles(work_height);
 		menu.reveal_selected_profile();
 		menu.size = menu.measure();
 		menu.position = place_near(anchor, menu.size, monitor.work_area);
@@ -172,11 +178,11 @@ impl TrayMenu {
 			},
 			VK_HOME => self.highlight(Some(0), true),
 			VK_END => {
-				let last = self.items().len() - 1;
+				let last = self.layout().items.len() - 1;
 				self.highlight(Some(last), true);
 			},
-			VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT => {
-				let next = self.next_item(key);
+			VK_UP | VK_DOWN => {
+				let next = self.next_item(key == VK_UP);
 				self.highlight(Some(next), true);
 			},
 			_ => {},
@@ -184,62 +190,42 @@ impl TrayMenu {
 		None
 	}
 
-	/// The item that an arrow key moves to. The profiles scroll at their edge.
-	fn next_item(&mut self, key: u16) -> usize {
-		let tile_count = self.visible_profiles().count();
+	/// The item above or below. The profiles scroll at their edge.
+	fn next_item(&mut self, is_up: bool) -> usize {
 		// The switch of the crosshair is before the profiles.
-		let (first_tile, last_tile) = (1, tile_count);
-		let last = self.items().len() - 1;
+		let first_profile = 1;
+		let last_profile = self.visible_profiles().count();
+		let last = self.layout().items.len() - 1;
 		let Some(current) = self.highlighted else {
-			return if key == VK_UP { last } else { 0 };
+			return if is_up { last } else { 0 };
 		};
-		if !(first_tile..=last_tile).contains(&current) {
-			return match key {
-				VK_UP => current.checked_sub(1).unwrap_or(last),
-				VK_DOWN => (current + 1) % (last + 1),
-				_ => current,
-			};
+		let edge = if is_up { first_profile } else { last_profile };
+		if current == edge && self.scroll(is_up) {
+			return current;
 		}
-		let tile = current - first_tile;
-		let (row, column) = (tile / COLUMN_COUNT, tile % COLUMN_COUNT);
-		let last_row = (tile_count - 1) / COLUMN_COUNT;
-		match key {
-			VK_LEFT if column > 0 => current - 1,
-			VK_RIGHT if column + 1 < COLUMN_COUNT => (current + 1).min(last_tile),
-			VK_UP if row > 0 => current - COLUMN_COUNT,
-			VK_DOWN if row < last_row => (current + COLUMN_COUNT).min(last_tile),
-			VK_UP | VK_DOWN if self.scroll(key == VK_UP) => {
-				current.min(self.visible_profiles().count())
-			},
-			VK_UP => first_tile - 1,
-			VK_DOWN => last_tile + 1,
-			_ => current,
+		if is_up {
+			current.checked_sub(1).unwrap_or(last)
+		} else {
+			(current + 1) % (last + 1)
 		}
-	}
-
-	fn tile_row_count(&self) -> usize {
-		self.content.profiles.len().div_ceil(COLUMN_COUNT)
-	}
-
-	fn visible_tile_rows(&self) -> usize {
-		self.tile_row_count().min(self.max_tile_rows)
 	}
 
 	fn visible_profiles(&self) -> impl Iterator<Item = &Profile> {
 		self.content
 			.profiles
 			.iter()
-			.skip(self.first_tile_row * COLUMN_COUNT)
-			.take(self.max_tile_rows * COLUMN_COUNT)
+			.skip(self.first_visible_profile)
+			.take(self.max_visible_profiles)
 	}
 
 	/// Returns whether other profiles came into view.
 	fn scroll(&mut self, is_up: bool) -> bool {
-		let last_start = self.tile_row_count() - self.visible_tile_rows();
-		let before = self.first_tile_row;
-		self.first_tile_row =
+		let last_start =
+			self.content.profiles.len().saturating_sub(self.max_visible_profiles);
+		let before = self.first_visible_profile;
+		self.first_visible_profile =
 			if is_up { before.saturating_sub(1) } else { (before + 1).min(last_start) };
-		let has_moved = self.first_tile_row != before;
+		let has_moved = self.first_visible_profile != before;
 		if has_moved {
 			self.draw();
 		}
@@ -253,8 +239,8 @@ impl TrayMenu {
 			.iter()
 			.position(|profile| profile.name == self.content.selected_profile)
 			.unwrap_or_default();
-		self.first_tile_row =
-			(selected / COLUMN_COUNT + 1).saturating_sub(self.max_tile_rows);
+		self.first_visible_profile =
+			(selected + 1).saturating_sub(self.max_visible_profiles);
 	}
 
 	fn highlight(&mut self, item: Option<usize>, is_keyboard_used: bool) {
@@ -266,82 +252,87 @@ impl TrayMenu {
 	}
 
 	fn command_of(&self, index: usize) -> Option<MenuCommand> {
-		Some(self.items().get(index)?.item.command())
+		Some(self.layout().items.get(index)?.item.command())
 	}
 
 	fn item_at(&self, x: i32, y: i32) -> Option<usize> {
 		let (x, y) = (x as f32, y as f32);
-		self.items().iter().position(|placed| {
+		self.layout().items.iter().position(|placed| {
 			let area = placed.area;
 			(area.left..area.left + area.width).contains(&x)
 				&& (area.top..area.top + area.height).contains(&y)
 		})
 	}
 
-	fn items(&self) -> Vec<PlacedItem> {
+	fn groups(&self) -> [Vec<Item>; 3] {
 		let content = &self.content;
-		let metrics = self.metrics;
-		let padding = metrics.rems(theme::tray_menu::PADDING);
-		let row_height = metrics.rems(theme::tray_menu::ROW_HEIGHT);
-		let row_width = metrics.rems(theme::tray_menu::WIDTH) - 2.0 * padding;
-		let tiles_height = metrics.tiles_height(self.visible_tile_rows());
-		let place_row = |index: usize, item: Item| {
-			let tiles_above = if index > 0 { tiles_height } else { 0.0 };
-			let top = padding + index as f32 * row_height + tiles_above;
-			let area =
-				Area { left: padding, top, width: row_width, height: row_height };
-			PlacedItem { item, area }
+		let show = Item::Switch {
+			label: "Show in game",
+			is_on: content.is_crosshair_shown,
+			command: MenuCommand::ShowCrosshair(!content.is_crosshair_shown),
 		};
-		let show = place_row(
-			0,
-			Item::Switch {
-				label: "Show in game",
-				is_on: content.is_crosshair_shown,
-				command: MenuCommand::ShowCrosshair(!content.is_crosshair_shown),
-			},
-		);
-		let tiles = self.visible_profiles().enumerate().map(|(index, profile)| {
-			let is_selected = profile.name == content.selected_profile;
-			PlacedItem {
-				item: Item::Tile { profile: profile.clone(), is_selected },
-				area: metrics.tile_area(
-					index,
-					padding,
-					padding + row_height,
-					row_width,
-				),
-			}
+		let profiles = self.visible_profiles().map(|profile| Item::Profile {
+			profile: profile.clone(),
+			is_selected: profile.name == content.selected_profile,
 		});
-		let start = place_row(
-			1,
-			Item::Switch {
-				label: "Start with Windows",
-				is_on: content.starts_with_windows,
-				command: MenuCommand::StartWithWindows(!content.starts_with_windows),
-			},
-		);
-		let open = place_row(
-			2,
-			Item::Command {
-				label: "Open settings",
-				command: MenuCommand::OpenSettings,
-			},
-		);
-		let exit =
-			place_row(3, Item::Command { label: "Exit", command: MenuCommand::Exit });
-		std::iter::once(show).chain(tiles).chain([start, open, exit]).collect()
+		let start = Item::Switch {
+			label: "Start with Windows",
+			is_on: content.starts_with_windows,
+			command: MenuCommand::StartWithWindows(!content.starts_with_windows),
+		};
+		let open = Item::Command {
+			label: "Open settings",
+			command: MenuCommand::OpenSettings,
+		};
+		let exit = Item::Command { label: "Exit", command: MenuCommand::Exit };
+		[vec![show], profiles.collect(), vec![start, open, exit]]
+	}
+
+	fn layout(&self) -> Layout {
+		let metrics = self.metrics;
+		let border = metrics.pixels(theme::tray_menu::BORDER_WIDTH);
+		let padding = metrics.rems(theme::tray_menu::PADDING);
+		let width = metrics.rems(theme::tray_menu::WIDTH) - 2.0 * border;
+		let place = |top, height| Area { left: border, top, width, height };
+		let mut layout =
+			Layout { items: Vec::new(), separators: Vec::new(), height: border };
+		for (index, group) in self.groups().into_iter().enumerate() {
+			if index > 0 {
+				layout.separators.push(place(layout.height, border));
+				layout.height += border;
+			}
+			layout.height += padding;
+			for item in group {
+				let height = metrics.rems(item.height());
+				layout
+					.items
+					.push(PlacedItem { item, area: place(layout.height, height) });
+				layout.height += height;
+			}
+			layout.height += padding;
+		}
+		layout.height += border;
+		layout
+	}
+
+	#[expect(
+		clippy::cast_possible_truncation,
+		clippy::cast_sign_loss,
+		reason = "The number of rows on a monitor is small and not negative."
+	)]
+	fn count_visible_profiles(&self, work_height: i32) -> usize {
+		let row_height = self.metrics.rems(theme::tray_menu::PROFILE_ROW_HEIGHT);
+		let visible_height = row_height * self.visible_profiles().count() as f32;
+		let other_height = self.layout().height - visible_height;
+		let rows = (work_height as f32 - other_height) / row_height;
+		(rows as usize).clamp(1, MAX_PROFILE_ROWS)
 	}
 
 	#[expect(clippy::cast_possible_truncation, reason = "A menu is small.")]
 	fn measure(&self) -> SIZE {
-		let padding = self.metrics.rems(theme::tray_menu::PADDING);
-		let bottom = self
-			.items()
-			.last()
-			.map_or(0.0, |placed| placed.area.top + placed.area.height);
 		SIZE {
 			cx: self.metrics.rems(theme::tray_menu::WIDTH) as i32,
-			cy: (bottom + padding) as i32,
+			cy: self.layout().height as i32,
 		}
 	}
 
@@ -365,50 +356,29 @@ impl Item {
 			Self::Switch { command, .. } | Self::Command { command, .. } => {
 				command.clone()
 			},
-			Self::Tile { profile, .. } => {
+			Self::Profile { profile, .. } => {
 				MenuCommand::SelectProfile(profile.name.clone())
 			},
+		}
+	}
+
+	fn height(&self) -> Rems {
+		match self {
+			Self::Profile { .. } => theme::tray_menu::PROFILE_ROW_HEIGHT,
+			Self::Switch { .. } | Self::Command { .. } => theme::tray_menu::ROW_HEIGHT,
 		}
 	}
 }
 
 impl Metrics {
 	/// Whole pixels, so that straight edges stay sharp.
-	fn rems(self, length: gpui::Rems) -> f32 {
+	fn rems(self, length: Rems) -> f32 {
 		(length.0 * self.rem_size).round()
 	}
 
 	/// At least one pixel, so that no line disappears.
-	fn pixels(self, length: f32) -> f32 {
-		(length * self.monitor_scale).round().max(1.0)
-	}
-
-	fn tile_area(self, index: usize, left: f32, top: f32, row_width: f32) -> Area {
-		let gap = self.rems(theme::tray_menu::TILE_GAP);
-		let width = ((row_width - gap) / COLUMN_COUNT as f32).floor();
-		let height = self.rems(theme::tray_menu::TILE_HEIGHT);
-		let (row, column) = (index / COLUMN_COUNT, index % COLUMN_COUNT);
-		Area {
-			left: if column == 0 { left } else { left + row_width - width },
-			top: top + gap + row as f32 * (height + gap),
-			width,
-			height,
-		}
-	}
-
-	/// The tiles with the gaps around them.
-	fn tiles_height(self, row_count: usize) -> f32 {
-		let gap = self.rems(theme::tray_menu::TILE_GAP);
-		gap + row_count as f32 * (self.rems(theme::tray_menu::TILE_HEIGHT) + gap)
-	}
-
-	fn count_tile_rows(self, work_height: i32) -> usize {
-		let rows_height = 2.0 * self.rems(theme::tray_menu::PADDING)
-			+ ROW_COUNT * self.rems(theme::tray_menu::ROW_HEIGHT);
-		(1..=MAX_TILE_ROWS)
-			.rev()
-			.find(|count| rows_height + self.tiles_height(*count) <= work_height as f32)
-			.unwrap_or(1)
+	fn pixels(self, length: Pixels) -> f32 {
+		(f32::from(length) * self.monitor_scale).round().max(1.0)
 	}
 }
 

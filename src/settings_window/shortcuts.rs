@@ -3,8 +3,9 @@ use deadeye::settings::ShortcutAction;
 use deadeye::shortcut::{Shortcut, ShortcutModifiers};
 use gpui::{Context, Div, FocusHandle, KeyDownEvent, Role, SharedString, div, prelude::*};
 
-use super::assets::Icon;
-use super::controls::{Tone, button, card, icon_button, toned_text};
+use super::controls::{Tone, button, text_tooltip, toned_text, wide_row};
+use super::keyboard::Control;
+use super::value_field::property_label;
 use super::{SettingsWindow, theme};
 
 const MODIFIER_KEYS: [&str; 8] =
@@ -23,72 +24,42 @@ impl ShortcutRecorder {
 }
 
 impl SettingsWindow {
-	pub(super) fn render_shortcuts_page(&self, cx: &mut Context<Self>) -> Vec<Div> {
-		let header = Self::render_page_header("Shortcuts", cx);
-		std::iter::once(header)
-			.chain(ShortcutAction::ALL.map(|action| self.render_shortcut(action, cx)))
-			.collect()
+	pub(super) fn render_shortcuts(&self, cx: &mut Context<Self>) -> [Div; 2] {
+		ShortcutAction::ALL.map(|action| self.render_shortcut(action, cx))
 	}
 
 	fn render_shortcut(&self, action: ShortcutAction, cx: &mut Context<Self>) -> Div {
 		let recorder = &self.shortcut_recorder;
 		let shortcut = self.state.settings.shortcuts.get(action);
 		let is_recording = recorder.recorded == Some(action);
-		let (text, color) = match (shortcut, is_recording) {
-			(_, true) => ("Press the keys".to_owned(), theme::accent()),
-			(Some(shortcut), false) => (shortcut.to_string(), theme::text()),
-			(None, false) => ("None".to_owned(), theme::text_muted()),
-		};
-		let label = match action {
-			ShortcutAction::ShowOrHide => "Show or hide the crosshair",
-			ShortcutAction::NextProfile => "Select the next profile",
+		let (name, description) = match action {
+			ShortcutAction::ShowOrHide => {
+				("Show or hide", "Show or hide the crosshair")
+			},
+			ShortcutAction::NextProfile => ("Next profile", "Select the next profile"),
 		};
 		let id = |part: &str| SharedString::from(format!("{action:?}-{part}"));
-		let keys = div()
-			.id(id("keys"))
-			.role(Role::Status)
-			.aria_label(format!("{label}: {text}"))
-			.when(is_recording, |keys| keys.track_focus(&recorder.focus))
-			.on_key_down(cx.listener(|settings_window, event, _, cx| {
-				settings_window.follow_shortcut_key(event, cx);
-			}))
-			.flex_1()
-			.min_w_0()
-			.truncate()
-			.text_size(theme::TEXT_HEADING)
-			.font_weight(theme::WEIGHT_STRONG)
-			.text_color(color)
-			.child(text);
-		let controls = div().flex().items_center().gap_2().child(keys);
-		let controls = if is_recording {
-			controls.child(button(id("cancel"), "Cancel").on_click(cx.listener(
-				|settings_window, _, _, cx| {
-					settings_window.stop_recording();
-					cx.notify();
-				},
-			)))
+		let keys = if is_recording {
+			div()
+				.id(id("recorder"))
+				.role(Role::Status)
+				.aria_label(format!("{description}: press the keys"))
+				.track_focus(&recorder.focus)
+				.on_key_down(cx.listener(|settings_window, event, _, cx| {
+					settings_window.follow_shortcut_key(event, cx);
+				}))
+				.text_color(theme::accent())
+				.child("Press the keys")
+				.into_any_element()
 		} else {
-			controls.child(button(id("record"), "Record").on_click(cx.listener(
-				move |settings_window, _, window, cx| {
-					settings_window.stop_recording();
-					settings_window.send(Action::PauseShortcuts { is_paused: true });
-					settings_window.shortcut_recorder.recorded = Some(action);
-					window.focus(&settings_window.shortcut_recorder.focus, cx);
-					cx.notify();
-				},
-			)))
+			self.render_recorded_keys(id("keys"), action, description, cx)
+				.into_any_element()
 		};
-		let can_remove = shortcut.is_some() && !is_recording;
-		let controls = controls.when(can_remove, |controls| {
-			controls.child(
-				icon_button(id("remove"), Icon::Close, "Remove the shortcut").on_click(
-					cx.listener(move |settings_window, _, _, _| {
-						settings_window
-							.send(Action::SetShortcut { action, shortcut: None });
-					}),
-				),
-			)
-		});
+		let line = wide_row(property_label(name, is_recording, None), keys)
+			.h(theme::PANE_ROW_HEIGHT)
+			.pl(theme::PANE_PADDING)
+			// The text of the keys ends at the padding of the pane.
+			.pr(if is_recording { theme::PANE_PADDING } else { theme::KEYS_PADDING });
 		let problem = if is_recording {
 			recorder.problem.clone()
 		} else {
@@ -96,10 +67,72 @@ impl SettingsWindow {
 				"Another app already uses this shortcut. Record another one.".to_owned()
 			})
 		};
-		card()
-			.child(div().text_color(theme::text_muted()).child(label))
-			.child(controls)
+		let buttons = is_recording.then(|| {
+			let cancel = button(id("cancel"), "Cancel").on_click(cx.listener(
+				|settings_window, _, _, cx| {
+					settings_window.stop_recording();
+					cx.notify();
+				},
+			));
+			let remove = button(id("remove"), "Remove").on_click(cx.listener(
+				move |settings_window, _, _, cx| {
+					settings_window.remove_shortcut(action, cx);
+				},
+			));
+			let remove = shortcut.is_some().then_some(remove);
+			div().flex().gap_1p5().children(remove).child(cancel)
+		});
+		let details = div()
+			.flex()
+			.flex_col()
+			.gap_2()
+			.px(theme::PANE_PADDING)
+			.when(problem.is_some() || is_recording, Styled::pb_2)
 			.children(problem.map(|problem| toned_text(problem, Tone::Warning)))
+			.children(buttons);
+		div().child(line).child(details)
+	}
+
+	/// The keys of the shortcut. A click records others.
+	fn render_recorded_keys(
+		&self,
+		id: SharedString,
+		action: ShortcutAction,
+		description: &'static str,
+		cx: &mut Context<Self>,
+	) -> Control {
+		let shortcut = self.state.settings.shortcuts.get(action);
+		let keys = shortcut.map_or("Not set".to_owned(), ToString::to_string);
+		Control::new(id, Role::Button, format!("{description}: {keys}"), |control| {
+			control
+				.flex()
+				.flex_none()
+				.items_center()
+				.h(theme::RESET_SIZE)
+				.px_1p5()
+				.rounded(theme::RADIUS)
+				.text_size(theme::TEXT_SMALL)
+				.when(shortcut.is_none(), |control| {
+					control.text_color(theme::text_low())
+				})
+				.cursor_pointer()
+				.hover(|control| control.bg(theme::row_selected()))
+				.tooltip(text_tooltip("Record a shortcut"))
+				.child(keys)
+		})
+		.on_click(cx.listener(move |settings_window, _, window, cx| {
+			settings_window.stop_recording();
+			settings_window.send(Action::PauseShortcuts { is_paused: true });
+			settings_window.shortcut_recorder.recorded = Some(action);
+			window.focus(&settings_window.shortcut_recorder.focus, cx);
+			cx.notify();
+		}))
+	}
+
+	fn remove_shortcut(&mut self, action: ShortcutAction, cx: &mut Context<Self>) {
+		self.send(Action::SetShortcut { action, shortcut: None });
+		self.stop_recording();
+		cx.notify();
 	}
 
 	pub(super) fn is_recording(&self) -> bool {

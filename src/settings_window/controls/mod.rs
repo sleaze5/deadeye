@@ -1,7 +1,7 @@
 mod buttons;
 mod layout;
+mod pointer_area;
 mod select;
-mod slider;
 mod text;
 mod tooltip;
 
@@ -13,13 +13,16 @@ use gpui::{
 use super::theme;
 
 pub use buttons::{
-	button, choice, disabled_icon_button, icon_button, primary_button, segmented,
-	switch,
+	button, disabled_icon_button, icon_button, icon_button_with_tooltip, option_button,
+	primary_button, switch,
 };
-pub use layout::{card, row, wide_row};
-pub use select::{OpenMenu, SelectEvent, SelectOption, SelectSetup, menu_button, select};
-pub use slider::{PointerArea, SliderSetup, pointer_area, slider};
-pub use text::{Tone, heading, icon, muted_text, notice, title, toned_text};
+pub use layout::{options_row, row, wide_row};
+pub use pointer_area::{PointerArea, follow_drag, measure_bounds, pointer_area};
+pub use select::{
+	MenuPlacement, MenuSetup, OpenMenu, SelectEvent, SelectOption, select_field,
+	selection_bar, with_menu,
+};
+pub use text::{Tone, heading, icon, muted_text, notice, swatch, toned_text};
 pub use tooltip::text_tooltip;
 
 const POINTER_LAYER_PRIORITY: usize = 1;
@@ -45,10 +48,7 @@ pub fn scroll_indicator(scroll: ScrollHandle) -> impl IntoElement {
 				),
 				size: size(theme::SCROLL_INDICATOR_WIDTH, thumb_height),
 			};
-			window.paint_quad(
-				fill(thumb, theme::control_hover())
-					.corner_radii(theme::SCROLL_INDICATOR_WIDTH / 2.0),
-			);
+			window.paint_quad(fill(thumb, theme::field_border_hover()));
 		},
 	)
 	.absolute()

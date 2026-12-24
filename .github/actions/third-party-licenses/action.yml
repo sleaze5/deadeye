@@ -19,7 +19,7 @@ runs:
       run: |
         cargo about generate --locked --fail about.hbs --output-file "$OUTPUT"
         separator=$(printf '=%.0s' {1..80})
-        for asset in "Onest font:assets/fonts/OFL.txt" "Lucide icons:assets/icons/LICENSE"; do
+        for asset in "Geist font:assets/fonts/OFL.txt" "Lucide icons:assets/icons/LICENSE"; do
           printf '\n%s\n%s\n\n' "$separator" "${asset%%:*}" >> "$OUTPUT"
           cat "${asset#*:}" >> "$OUTPUT"
         done

@@ -1,13 +1,18 @@
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 
-use deadeye::crosshair::{Crosshair, Offset};
+use deadeye::crosshair::{Color, Crosshair, Offset};
 use deadeye::profiles::Profile;
-use deadeye::render::{CrosshairImage, render_crosshair, render_thumbnail};
+use deadeye::render::{CrosshairImage, render_crosshair, render_silhouette};
 use gpui::{Img, Pixels, RenderImage, Window, img, prelude::*, px};
 use image::{Frame, ImageBuffer, Rgba};
 
-const MAX_ZOOM: usize = 14;
+use super::theme;
+
+/// Steps that leave some space around the crosshair, so that a small change of its size
+/// rarely changes the zoom.
+const ZOOMS: [usize; 10] = [1, 2, 3, 4, 6, 8, 12, 16, 20, 24];
 
 /// An image that covers whole pixels of the monitor, so that it stays sharp.
 struct Picture {
@@ -38,19 +43,20 @@ impl Picture {
 	}
 }
 
-/// The enlarged crosshair on the stage, which only a change renders again.
+/// The enlarged crosshair in the viewport, which only a change renders again.
 #[derive(Default)]
-pub struct StagePicture(Option<(StageSource, Picture)>);
+pub struct Preview(Option<(PreviewSource, Picture, PreviewSize)>);
 
 #[derive(Clone, Copy, PartialEq)]
-struct StageSource {
+struct PreviewSource {
 	crosshair: Crosshair,
 	crosshair_scale: f32,
 	window_scale: f32,
 	zoom: usize,
 }
 
-pub struct StageFrame {
+#[derive(Clone, Copy)]
+pub struct PreviewFrame {
 	pub crosshair: Crosshair,
 	pub crosshair_scale: f32,
 	pub available: Pixels,
@@ -58,69 +64,84 @@ pub struct StageFrame {
 	pub is_dragging: bool,
 }
 
-pub struct StageView {
-	pub picture: Img,
+/// The size of the crosshair in pixels of the monitor.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct PreviewSize {
 	pub zoom: usize,
-	pub visible_size: (usize, usize),
+	pub side_length: usize,
+	pub visible_columns: Range<usize>,
+	pub visible_rows: Range<usize>,
 }
 
-impl StagePicture {
-	pub fn show(&mut self, frame: &StageFrame, window: &mut Window) -> StageView {
-		// The stage does not show the position, so a move keeps the image.
+pub struct PreviewImage {
+	pub image: Arc<RenderImage>,
+	pub side_length: Pixels,
+	pub size: PreviewSize,
+}
+
+impl Preview {
+	pub fn show(&mut self, frame: &PreviewFrame, window: &mut Window) -> PreviewImage {
+		// The viewport does not show the position, so a move keeps the image.
 		let crosshair = Crosshair { offset: Offset::default(), ..frame.crosshair };
 		let window_scale = window.scale_factor();
 		let image = render_crosshair(&crosshair, frame.crosshair_scale);
 		let mut zoom =
 			fitting_zoom(image.side_length, f32::from(frame.available) * window_scale);
 		if frame.is_dragging
-			&& let Some((shown, _)) = &self.0
+			&& let Some((shown, ..)) = &self.0
 		{
 			zoom = zoom.min(shown.zoom);
 		}
-		let source = StageSource {
+		let source = PreviewSource {
 			crosshair,
 			crosshair_scale: frame.crosshair_scale,
 			window_scale,
 			zoom,
 		};
-		if let Some((_, outdated)) = self.0.take_if(|(shown, _)| *shown != source) {
+		if let Some((_, outdated, _)) = self.0.take_if(|(shown, ..)| *shown != source) {
 			outdated.free(window);
 		}
-		let (_, picture) = self.0.get_or_insert_with(|| {
-			(source, Picture::new(&image.enlarged(zoom), window_scale))
+		let (_, picture, size) = self.0.get_or_insert_with(|| {
+			let (visible_columns, visible_rows) = image.visible_area();
+			let side_length = image.side_length;
+			let size = PreviewSize { zoom, side_length, visible_columns, visible_rows };
+			(source, Picture::new(&image.enlarged(zoom), window_scale), size)
 		});
-		StageView {
-			picture: picture.element(),
-			zoom,
-			visible_size: image.visible_size(),
+		PreviewImage {
+			image: Arc::clone(&picture.image),
+			side_length: picture.side_length,
+			size: size.clone(),
 		}
+	}
+
+	/// The size in the last frame.
+	pub fn size(&self) -> PreviewSize {
+		self.0.as_ref().map_or_default(|(_, _, size)| size.clone())
 	}
 }
 
-#[expect(
-	clippy::cast_possible_truncation,
-	clippy::cast_sign_loss,
-	reason = "The quotient of two lengths is positive and small."
-)]
 fn fitting_zoom(side_length: usize, available: f32) -> usize {
-	((available / side_length as f32) as usize).clamp(1, MAX_ZOOM)
+	let fits = |zoom: &&usize| (side_length * **zoom) as f32 <= available;
+	ZOOMS.iter().rfind(fits).copied().unwrap_or(ZOOMS[0])
 }
 
-/// The small crosshairs of the profile tiles.
+/// The small crosshairs of the profile list.
 #[derive(Default)]
-pub struct Thumbnails(HashMap<String, (ThumbnailSource, Picture)>);
+pub struct Silhouettes(HashMap<String, (SilhouetteSource, Picture)>);
 
 #[derive(Clone, Copy, PartialEq)]
-struct ThumbnailSource {
+struct SilhouetteSource {
 	crosshair: Crosshair,
+	color: Color,
 	window_scale: f32,
 	max_side_length: usize,
 }
 
-impl Thumbnails {
+impl Silhouettes {
 	pub fn show(
 		&mut self,
 		profile: &Profile,
+		color: Color,
 		max_size: Pixels,
 		window: &mut Window,
 	) -> Img {
@@ -128,17 +149,23 @@ impl Thumbnails {
 		#[expect(
 			clippy::cast_possible_truncation,
 			clippy::cast_sign_loss,
-			reason = "The size of a tile is positive and small."
+			reason = "The size of a row is positive and small."
 		)]
 		let max_side_length = (f32::from(max_size) * window_scale) as usize;
-		let source = ThumbnailSource {
+		let source = SilhouetteSource {
 			crosshair: Crosshair { offset: Offset::default(), ..profile.crosshair },
+			color,
 			window_scale,
 			max_side_length,
 		};
 		if self.0.get(&profile.name).is_none_or(|(shown, _)| *shown != source) {
-			let image =
-				render_thumbnail(&source.crosshair, max_side_length, window_scale);
+			let text_scale = window.rem_size() / px(theme::BASE_TEXT_SIZE);
+			let image = render_silhouette(
+				&source.crosshair,
+				color,
+				max_side_length,
+				window_scale * text_scale,
+			);
 			let shown = (source, Picture::new(&image, window_scale));
 			if let Some((_, outdated)) = self.0.insert(profile.name.clone(), shown) {
 				outdated.free(window);

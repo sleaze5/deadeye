@@ -1,13 +1,13 @@
 use std::ptr;
 
 use deadeye::canvas::{Area, Canvas};
-use deadeye::crosshair::Color;
-use deadeye::render::render_thumbnail;
+use deadeye::crosshair::{Color, Crosshair};
+use deadeye::render::render_silhouette;
 use gpui::Rgba;
 use windows_sys::Win32::Foundation::{COLORREF, HANDLE, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
 	ANTIALIASED_QUALITY, AddFontMemResourceEx, CLIP_DEFAULT_PRECIS, CreateFontW,
-	DEFAULT_CHARSET, DEFAULT_PITCH, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX,
+	DEFAULT_CHARSET, DEFAULT_PITCH, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX,
 	DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, FW_NORMAL, GdiFlush, HDC,
 	HFONT, OUT_DEFAULT_PRECIS, RemoveFontMemResourceEx, SelectObject, SetBkMode,
 	SetTextColor, TRANSPARENT,
@@ -16,59 +16,41 @@ use windows_sys::core::PCWSTR;
 use windows_sys::w;
 
 use super::{Item, Metrics, PlacedItem, TrayMenu};
-use crate::settings_window::{MEDIUM_FONT, SEMIBOLD_FONT, theme};
+use crate::settings_window::{REGULAR_FONT, theme};
 
-const BORDER_WIDTH: f32 = 1.0;
-const FOCUS_RING_WIDTH: f32 = 2.0;
-const SELECTION_RING_WIDTH: f32 = 3.0;
-const SCROLL_INDICATOR_WIDTH: f32 = 4.0;
-const TEXT_LAYOUT: u32 = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
+const TEXT_LAYOUT: u32 =
+	DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
 
-/// The fonts of the settings window, which GDI holds only while the menu is open.
-pub struct Fonts {
-	resources: [HANDLE; 2],
-	row: HFONT,
-	tile: HFONT,
-	selected_tile: HFONT,
+/// The font of the settings window, which GDI holds only while the menu is open.
+pub struct MenuFont {
+	resource: HANDLE,
+	handle: HFONT,
 }
 
-impl Fonts {
+impl MenuFont {
 	pub fn load(metrics: Metrics) -> Self {
-		let resources = [MEDIUM_FONT, SEMIBOLD_FONT].map(|font| {
-			let length = u32::try_from(font.len()).unwrap_or_default();
-			let mut count = 0;
-			// SAFETY: The font lives as long as the app, and GDI copies it.
-			unsafe {
-				AddFontMemResourceEx(
-					font.as_ptr().cast(),
-					length,
-					ptr::null_mut(),
-					&raw mut count,
-				)
-			}
-		});
-		let medium = w!("Onest Medium");
-		let semibold = w!("Onest SemiBold");
-		let small = metrics.rems(theme::TEXT_SMALL);
-		Self {
-			resources,
-			row: create_font(semibold, metrics.rems(theme::TEXT_BODY)),
-			tile: create_font(medium, small),
-			selected_tile: create_font(semibold, small),
-		}
+		let length = u32::try_from(REGULAR_FONT.len()).unwrap_or_default();
+		let mut count = 0;
+		// SAFETY: The font lives as long as the app, and GDI copies it.
+		let resource = unsafe {
+			AddFontMemResourceEx(
+				REGULAR_FONT.as_ptr().cast(),
+				length,
+				ptr::null_mut(),
+				&raw mut count,
+			)
+		};
+		let handle = create_font(w!("Geist"), metrics.rems(theme::TEXT_BODY));
+		Self { resource, handle }
 	}
 }
 
-impl Drop for Fonts {
+impl Drop for MenuFont {
 	fn drop(&mut self) {
-		// SAFETY: No context uses the fonts anymore, and each is freed once.
+		// SAFETY: No context uses the font anymore, and it is freed once.
 		unsafe {
-			for font in [self.row, self.tile, self.selected_tile] {
-				DeleteObject(font);
-			}
-			for resource in self.resources {
-				RemoveFontMemResourceEx(resource);
-			}
+			DeleteObject(self.handle);
+			RemoveFontMemResourceEx(self.resource);
 		}
 	}
 }
@@ -93,123 +75,108 @@ impl<'a> Painter<'a> {
 		let whole =
 			Area { left: 0.0, top: 0.0, width: size.cx as f32, height: size.cy as f32 };
 		let radius = self.metrics.rems(theme::tray_menu::RADIUS);
-		let border = self.metrics.pixels(BORDER_WIDTH);
-		let items = self.menu.items();
+		let border = self.metrics.pixels(theme::tray_menu::BORDER_WIDTH);
+		let layout = self.menu.layout();
 		let mut canvas = Canvas::new(pixels, width);
-		canvas.fill(whole, 0.0, to_color(theme::control()));
+		canvas.fill(whole, 0.0, to_color(theme::menu_border()));
 		canvas.fill(
 			whole.inset(border),
 			radius - border,
-			to_color(theme::window_background()),
+			to_color(theme::menu_background()),
 		);
-		for (index, placed) in items.iter().enumerate() {
-			self.paint_shape(&mut canvas, placed, self.menu.highlighted == Some(index));
+		for separator in layout.separators {
+			canvas.fill(separator, 0.0, to_color(theme::separator()));
 		}
-		self.paint_scroll_position(&mut canvas, &items);
-		for placed in &items {
-			self.write_label(placed);
+		for (index, placed) in layout.items.iter().enumerate() {
+			self.paint_item(&mut canvas, placed, self.menu.highlighted == Some(index));
+		}
+		self.paint_scroll_position(&mut canvas, &layout.items);
+		for (index, placed) in layout.items.iter().enumerate() {
+			self.write_label(placed, self.menu.highlighted == Some(index));
 		}
 		// SAFETY: The call has no preconditions.
 		unsafe { GdiFlush() };
 		Canvas::new(pixels, width).cut_out(whole, radius);
 	}
 
-	fn paint_shape(
+	fn paint_item(
 		&self,
 		canvas: &mut Canvas<'_>,
 		placed: &PlacedItem,
 		is_highlighted: bool,
 	) {
 		let area = placed.area;
-		let is_focused = is_highlighted && self.menu.is_keyboard_used;
+		let is_selected =
+			matches!(placed.item, Item::Profile { is_selected: true, .. });
+		let background = match (is_selected, is_highlighted) {
+			(true, true) => theme::row_pressed(),
+			(true, false) | (false, true) => theme::row_selected(),
+			(false, false) => theme::menu_background(),
+		};
+		if is_highlighted && self.menu.is_keyboard_used {
+			let ring_width = self.metrics.pixels(theme::FOCUS_RING_WIDTH);
+			canvas.fill(area, 0.0, to_color(theme::text()));
+			canvas.fill(area.inset(ring_width), 0.0, to_color(background));
+		} else {
+			canvas.fill(area, 0.0, to_color(background));
+		}
 		match &placed.item {
-			Item::Tile { profile, is_selected } => {
-				let radius = self.metrics.rems(theme::tray_menu::TILE_RADIUS);
-				let fill = match (is_selected, is_highlighted) {
-					(true, true) => theme::accent_surface_hover(),
-					(true, false) => theme::accent_surface(),
-					(false, true) => theme::control(),
-					(false, false) => theme::surface(),
-				};
-				let ring = if is_focused {
-					Some((theme::text(), FOCUS_RING_WIDTH))
+			Item::Profile { profile, is_selected } => {
+				let color = if *is_selected || is_highlighted {
+					Color::WHITE
 				} else {
-					is_selected.then(|| (theme::accent(), SELECTION_RING_WIDTH))
+					theme::silhouette_muted()
 				};
-				self.fill_ringed(canvas, area, radius, fill, ring);
-				self.paint_picture(canvas, area, profile);
+				self.paint_picture(canvas, area, &profile.crosshair, color);
+				if *is_selected {
+					let width = self.metrics.pixels(theme::SELECTION_BAR_WIDTH);
+					let bar = Area { width, ..area };
+					canvas.fill(bar, 0.0, to_color(theme::accent()));
+				}
 			},
 			Item::Switch { is_on, .. } => {
-				self.paint_row(canvas, area, is_highlighted, is_focused);
-				self.paint_switch(canvas, area, *is_on);
+				self.paint_switch(canvas, area, *is_on, background);
 			},
-			Item::Command { .. } => {
-				self.paint_row(canvas, area, is_highlighted, is_focused);
-			},
+			Item::Command { .. } => {},
 		}
-	}
-
-	fn paint_row(
-		&self,
-		canvas: &mut Canvas<'_>,
-		area: Area,
-		is_highlighted: bool,
-		is_focused: bool,
-	) {
-		if is_highlighted {
-			let radius = self.metrics.rems(theme::tray_menu::ROW_RADIUS);
-			let ring = is_focused.then(|| (theme::text(), FOCUS_RING_WIDTH));
-			self.fill_ringed(canvas, area, radius, theme::surface(), ring);
-		}
-	}
-
-	fn fill_ringed(
-		&self,
-		canvas: &mut Canvas<'_>,
-		area: Area,
-		radius: f32,
-		fill: Rgba,
-		ring: Option<(Rgba, f32)>,
-	) {
-		let Some((color, width)) = ring else {
-			canvas.fill(area, radius, to_color(fill));
-			return;
-		};
-		let width = self.metrics.pixels(width);
-		canvas.fill(area, radius, to_color(color));
-		canvas.fill(area.inset(width), radius - width, to_color(fill));
 	}
 
 	#[expect(
 		clippy::cast_possible_truncation,
 		clippy::cast_sign_loss,
-		reason = "The tile is inside the small menu."
+		reason = "The row is inside the small menu."
 	)]
 	fn paint_picture(
 		&self,
 		canvas: &mut Canvas<'_>,
-		tile: Area,
-		profile: &deadeye::profiles::Profile,
+		row: Area,
+		crosshair: &Crosshair,
+		color: Color,
 	) {
-		let max_side_length = self.metrics.rems(theme::tray_menu::PICTURE_SIZE);
-		let image = render_thumbnail(
-			&profile.crosshair,
+		let max_side_length = self.metrics.rems(theme::PROFILE_PICTURE_SIZE);
+		let image = render_silhouette(
+			crosshair,
+			color,
 			max_side_length as usize,
-			self.metrics.monitor_scale,
+			self.metrics.rem_size / theme::BASE_TEXT_SIZE,
 		);
-		let label_height = self.metrics.rems(theme::tray_menu::TILE_LABEL_HEIGHT);
-		let center_x = tile.left + tile.width / 2.0;
-		let center_y = tile.top + (tile.height - label_height * 0.8) / 2.0;
+		let width = self.metrics.rems(theme::PROFILE_PICTURE_WIDTH);
+		let center_x = row.left + width / 2.0;
+		let center_y = row.top + row.height / 2.0;
 		canvas.draw_image(&image, center_x as usize, center_y as usize);
 	}
 
-	fn paint_switch(&self, canvas: &mut Canvas<'_>, row: Area, is_on: bool) {
+	fn paint_switch(
+		&self,
+		canvas: &mut Canvas<'_>,
+		row: Area,
+		is_on: bool,
+		background: Rgba,
+	) {
 		let metrics = self.metrics;
 		let (width, height) =
 			(metrics.rems(theme::SWITCH_WIDTH), metrics.rems(theme::SWITCH_HEIGHT));
-		let thumb_size = metrics.rems(theme::SWITCH_THUMB_SIZE);
-		let inset = (height - thumb_size) / 2.0;
-		let track = Area {
+		let frame = Area {
 			left: row.left + row.width
 				- metrics.rems(theme::tray_menu::ROW_PADDING)
 				- width,
@@ -217,83 +184,87 @@ impl<'a> Painter<'a> {
 			width,
 			height,
 		};
-		let color = if is_on { theme::accent() } else { theme::control_hover() };
-		canvas.fill(track, height / 2.0, to_color(color));
-		let offset = if is_on { width - inset - thumb_size } else { inset };
-		let thumb = Area {
-			left: track.left + offset,
-			top: track.top + inset,
-			width: thumb_size,
-			height: thumb_size,
+		let border = metrics.pixels(theme::tray_menu::BORDER_WIDTH);
+		let radius = metrics.rems(theme::RADIUS_SMALL);
+		let (frame_color, block_color) = if is_on {
+			(theme::accent(), theme::accent())
+		} else {
+			(theme::switch_off_border(), theme::switch_off_block())
 		};
-		canvas.fill(thumb, thumb_size / 2.0, to_color(theme::thumb()));
+		canvas.fill(frame, radius, to_color(frame_color));
+		canvas.fill(frame.inset(border), radius - border, to_color(background));
+		let inside = frame.inset(border + metrics.rems(theme::SWITCH_INSET));
+		let block_width = metrics.rems(theme::SWITCH_BLOCK_WIDTH);
+		let block = Area {
+			left: if is_on {
+				inside.left + inside.width - block_width
+			} else {
+				inside.left
+			},
+			width: block_width,
+			..inside
+		};
+		canvas.fill(block, radius - border, to_color(block_color));
 	}
 
 	/// Shows which profiles of a long list are visible.
 	fn paint_scroll_position(&self, canvas: &mut Canvas<'_>, items: &[PlacedItem]) {
 		let menu = self.menu;
-		let (row_count, visible_count) =
-			(menu.tile_row_count(), menu.visible_tile_rows());
-		if row_count <= visible_count {
-			return;
-		}
-		let Some(first) =
-			items.iter().find(|placed| matches!(placed.item, Item::Tile { .. }))
-		else {
+		let count = menu.content.profiles.len();
+		let mut rows = items
+			.iter()
+			.filter(|placed| matches!(placed.item, Item::Profile { .. }))
+			.map(|placed| placed.area);
+		let (Some(first), visible_count) = (rows.next(), 1 + rows.count()) else {
 			return;
 		};
-		let gap = self.metrics.rems(theme::tray_menu::TILE_GAP);
-		let height = self.metrics.tiles_height(visible_count) - 2.0 * gap;
-		let share = |count: usize| height * count as f32 / row_count as f32;
-		let width = self.metrics.pixels(SCROLL_INDICATOR_WIDTH);
-		let padding = self.metrics.rems(theme::tray_menu::PADDING);
+		if count <= visible_count {
+			return;
+		}
+		let height = first.height * visible_count as f32;
+		let share = |part: usize| height * part as f32 / count as f32;
+		let width = self.metrics.pixels(theme::SCROLL_INDICATOR_WIDTH);
 		let thumb = Area {
-			left: menu.size.cx as f32 - f32::midpoint(padding, width),
-			top: first.area.top + share(menu.first_tile_row),
+			left: first.left + first.width - width,
+			top: first.top + share(menu.first_visible_profile),
 			width,
 			height: share(visible_count),
 		};
-		canvas.fill(thumb, width / 2.0, to_color(theme::control_hover()));
+		canvas.fill(thumb, 0.0, to_color(theme::field_border_hover()));
 	}
 
-	fn write_label(&self, placed: &PlacedItem) {
-		let area = placed.area;
-		let fonts = &self.menu.fonts;
-		let padding = self.metrics.rems(theme::tray_menu::ROW_PADDING);
-		let row = Area {
-			left: area.left + padding,
-			width: area.width - 2.0 * padding,
-			..area
-		};
-		match &placed.item {
+	fn write_label(&self, placed: &PlacedItem, is_highlighted: bool) {
+		let metrics = self.metrics;
+		let padding = metrics.rems(theme::tray_menu::ROW_PADDING);
+		let (label, start, end, color) = match &placed.item {
 			Item::Switch { label, .. } => {
-				let switch_width = self.metrics.rems(theme::SWITCH_WIDTH) + padding;
-				let row = Area { width: row.width - switch_width, ..row };
-				self.write(fonts.row, label, row, theme::text(), DT_LEFT);
+				let switch_width = metrics.rems(theme::SWITCH_WIDTH);
+				(*label, padding, switch_width + 2.0 * padding, theme::text())
 			},
-			Item::Command { label, .. } => {
-				self.write(fonts.row, label, row, theme::text(), DT_LEFT);
-			},
-			Item::Tile { profile, is_selected } => {
-				let height = self.metrics.rems(theme::tray_menu::TILE_LABEL_HEIGHT);
-				let label =
-					Area { top: area.top + area.height - height, height, ..area }
-						.inset(self.metrics.pixels(SELECTION_RING_WIDTH));
-				let (font, color) = if *is_selected {
-					(fonts.selected_tile, theme::text())
+			Item::Command { label, .. } => (*label, padding, padding, theme::text()),
+			Item::Profile { profile, is_selected } => {
+				let color = if *is_selected || is_highlighted {
+					theme::text()
 				} else {
-					(fonts.tile, theme::text_muted())
+					theme::text_muted()
 				};
-				self.write(font, &profile.name, label, color, DT_CENTER);
+				let picture_width = metrics.rems(theme::PROFILE_PICTURE_WIDTH);
+				(profile.name.as_str(), picture_width, padding, color)
 			},
-		}
+		};
+		let area = Area {
+			left: placed.area.left + start,
+			width: placed.area.width - start - end,
+			..placed.area
+		};
+		self.write(label, area, color);
 	}
 
 	#[expect(
 		clippy::cast_possible_truncation,
 		reason = "The label is inside the small menu."
 	)]
-	fn write(&self, font: HFONT, text: &str, area: Area, color: Rgba, alignment: u32) {
+	fn write(&self, text: &str, area: Area, color: Rgba) {
 		let units: Vec<u16> = text.encode_utf16().collect();
 		let length = i32::try_from(units.len()).unwrap_or(i32::MAX);
 		let mut bounds = RECT {
@@ -304,14 +275,14 @@ impl<'a> Painter<'a> {
 		};
 		// SAFETY: The context and the font are valid, and the text has `length` units.
 		unsafe {
-			let previous = SelectObject(self.context, font);
+			let previous = SelectObject(self.context, self.menu.font.handle);
 			SetTextColor(self.context, to_color_ref(color));
 			DrawTextW(
 				self.context,
 				units.as_ptr(),
 				length,
 				&raw mut bounds,
-				TEXT_LAYOUT | alignment,
+				TEXT_LAYOUT,
 			);
 			SelectObject(self.context, previous);
 		}

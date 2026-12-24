@@ -1,8 +1,8 @@
 use std::ops::Range;
 
 use gpui::{
-	Bounds, Context, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
-	FocusHandle, KeyDownEvent, Pixels, Point, Render, Role, SharedString,
+	Bounds, Context, Div, ElementInputHandler, Entity, EntityInputHandler,
+	EventEmitter, FocusHandle, KeyDownEvent, Pixels, Point, Render, Role, SharedString,
 	UTF16Selection, Window, canvas, div, prelude::*,
 };
 
@@ -203,12 +203,16 @@ impl Render for TextField {
 			.flex()
 			.items_center()
 			.w_full()
-			.h(theme::LARGE_CONTROL_HEIGHT)
-			.px_4()
+			.h(theme::CONTROL_HEIGHT)
+			.px_2()
+			.border_1()
+			.border_color(if is_focused {
+				theme::accent()
+			} else {
+				theme::field_border()
+			})
 			.rounded(theme::RADIUS)
-			.border_color(if is_focused { theme::accent() } else { theme::control() })
-			.border_2()
-			.bg(theme::window_background())
+			.bg(theme::field())
 			.overflow_hidden()
 			.cursor_text()
 			.child(input)
@@ -219,6 +223,11 @@ impl Render for TextField {
 					})
 					.child(text),
 			)
-			.when(is_focused, |field| field.child("|"))
+			.when(is_focused, |field| field.child(caret()))
 	}
+}
+
+/// The end of the text that the user types.
+pub fn caret() -> Div {
+	div().flex_none().w(theme::CARET_WIDTH).h(theme::ICON_SIZE).bg(theme::text())
 }

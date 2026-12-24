@@ -2,10 +2,8 @@ use std::borrow::Cow;
 
 use gpui::{AssetSource, Result, SharedString};
 
-pub const MEDIUM_FONT: &[u8] = include_bytes!("../../assets/fonts/Onest-Medium.ttf");
-pub const SEMIBOLD_FONT: &[u8] =
-	include_bytes!("../../assets/fonts/Onest-SemiBold.ttf");
-pub const BOLD_FONT: &[u8] = include_bytes!("../../assets/fonts/Onest-Bold.ttf");
+pub const REGULAR_FONT: &[u8] = include_bytes!("../../assets/fonts/Geist-Regular.ttf");
+pub const MEDIUM_FONT: &[u8] = include_bytes!("../../assets/fonts/Geist-Medium.ttf");
 
 macro_rules! icons {
 	($($name:ident = $file:literal,)*) => {
@@ -30,18 +28,16 @@ macro_rules! icons {
 
 icons! {
 	Add = "plus.svg",
-	Check = "check.svg",
 	ChevronDown = "chevron-down.svg",
 	Close = "x.svg",
-	Edit = "pencil.svg",
 	Maximize = "square.svg",
 	Minimize = "minus.svg",
 	More = "ellipsis.svg",
 	Redo = "redo-2.svg",
 	Reset = "rotate-ccw.svg",
 	Restore = "copy.svg",
-	Settings = "settings.svg",
-	Shortcuts = "keyboard.svg",
+	RoundedCorner = "corner-rounded.svg",
+	SharpCorner = "corner-sharp.svg",
 	Undo = "undo-2.svg",
 	Warning = "triangle-alert.svg",
 }

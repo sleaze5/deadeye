@@ -1,11 +1,15 @@
 use std::array;
+use std::ops::Range;
 
-use crate::crosshair::{Color, Crosshair, Outline, Shape};
+use crate::crosshair::{Bars, Color, Crosshair, Dot, Outline, Shape};
 
 const SAMPLES_PER_AXIS: usize = 4;
 const SAMPLES_PER_PIXEL: usize = SAMPLES_PER_AXIS * SAMPLES_PER_AXIS;
 /// No point of a pixel is farther from its center: half of the square root of 2.
 const PIXEL_RADIUS: f32 = std::f32::consts::FRAC_1_SQRT_2;
+
+/// The rounding of the lengths can keep the first smaller crosshair too large.
+const MAX_REDUCTIONS: usize = 8;
 
 type PremultipliedRgba = [f32; 4];
 
@@ -19,8 +23,8 @@ pub struct CrosshairImage {
 }
 
 impl CrosshairImage {
-	/// The width and the height without the transparent border.
-	pub fn visible_size(&self) -> (usize, usize) {
+	/// The columns and the rows without the transparent border.
+	pub fn visible_area(&self) -> (Range<usize>, Range<usize>) {
 		let is_visible = |column: usize, row: usize| {
 			self.pixels[row * self.side_length + column] >> 24 != 0
 		};
@@ -28,7 +32,7 @@ impl CrosshairImage {
 		let span = |is_line_visible: &dyn Fn(usize) -> bool| {
 			let first = indices.clone().find(|line| is_line_visible(*line));
 			let last = indices.clone().rfind(|line| is_line_visible(*line));
-			first.zip(last).map_or(0, |(first, last)| last - first + 1)
+			first.zip(last).map_or(0..0, |(first, last)| first..last + 1)
 		};
 		(
 			span(&|column| indices.clone().any(|row| is_visible(column, row))),
@@ -49,50 +53,32 @@ impl CrosshairImage {
 			.collect();
 		Self { side_length, pixels }
 	}
-
-	/// Averages the pixels that each pixel of the smaller image covers.
-	fn reduced(&self, side_length: usize) -> Self {
-		let covered = |index: usize| {
-			let start = index * self.side_length / side_length;
-			let end = ((index + 1) * self.side_length).div_ceil(side_length);
-			start..end
-		};
-		let pixels = (0..side_length * side_length)
-			.map(|index| {
-				let columns = covered(index % side_length);
-				let mut sums = [0_usize; 4];
-				let mut count = 0;
-				for row in covered(index / side_length) {
-					for column in columns.clone() {
-						let pixel = self.pixels[row * self.side_length + column];
-						for (sum, channel) in sums.iter_mut().zip(pixel.to_le_bytes()) {
-							*sum += usize::from(channel);
-						}
-						count += 1;
-					}
-				}
-				u32::from_le_bytes(
-					sums.map(|sum| u8::try_from(sum / count).unwrap_or(u8::MAX)),
-				)
-			})
-			.collect();
-		Self { side_length, pixels }
-	}
 }
 
-/// A picture of the crosshair for a list. It has the size of the crosshair on the
-/// monitor, unless that is more than `max_side_length`.
-pub fn render_thumbnail(
+/// The shape of the crosshair for a list, in one color and without its outlines. Its
+/// lengths shrink together until it fits, so that its edges stay sharp.
+pub fn render_silhouette(
 	crosshair: &Crosshair,
+	color: Color,
 	max_side_length: usize,
 	scale_factor: f32,
 ) -> CrosshairImage {
-	let image = render_crosshair(crosshair, scale_factor);
-	if image.side_length > max_side_length {
-		image.reduced(max_side_length.max(1))
-	} else {
-		image
+	let outline = Outline { is_shown: false, ..Outline::default() };
+	let silhouette = Crosshair {
+		bars: Bars { color, opacity_percent: 100, outline, ..crosshair.bars },
+		dot: Dot { color, opacity_percent: 100, outline, ..crosshair.dot },
+		..*crosshair
+	};
+	let mut scale_factor = scale_factor;
+	let mut image = render_crosshair(&silhouette, scale_factor);
+	for _ in 0..MAX_REDUCTIONS {
+		if image.side_length <= max_side_length {
+			break;
+		}
+		scale_factor *= max_side_length as f32 / image.side_length as f32;
+		image = render_crosshair(&silhouette, scale_factor);
 	}
+	image
 }
 
 #[expect(
@@ -126,16 +112,33 @@ pub fn render_crosshair(crosshair: &Crosshair, scale_factor: f32) -> CrosshairIm
 	CrosshairImage { side_length, pixels }
 }
 
+/// The edges of a bar as distances from the center, in pixels of the monitor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BarEdges {
+	/// The start of the gap. It is the edge of the pixel in the center, so that the ends
+	/// of the bars stay sharp.
+	pub center: f32,
+	pub inner: f32,
+	pub outer: f32,
+	pub half_thickness: f32,
+}
+
+pub fn bar_edges(bars: &Bars, scale_factor: f32) -> BarEdges {
+	let half_thickness = scaled(bars.thickness_px, scale_factor) / 2.0;
+	let center = half_thickness.fract();
+	let inner = center + scaled(bars.gap_px, scale_factor);
+	let outer = inner + scaled(bars.length_px, scale_factor);
+	BarEdges { center, inner, outer, half_thickness }
+}
+
 fn bars_layer(crosshair: &Crosshair, scale_factor: f32) -> Option<Layer> {
 	let bars = &crosshair.bars;
 	if !bars.is_any_visible() {
 		return None;
 	}
-	let half_length = scaled(bars.length_px, scale_factor) / 2.0;
-	let half_thickness = scaled(bars.thickness_px, scale_factor) / 2.0;
-	// The gap starts at the edge of the pixel in the center, so that the ends stay sharp.
-	let center_edge = half_thickness.fract();
-	let distance = center_edge + scaled(bars.gap_px, scale_factor) + half_length;
+	let BarEdges { inner, outer, half_thickness, .. } = bar_edges(bars, scale_factor);
+	let distance = f32::midpoint(inner, outer);
+	let half_length = (outer - inner) / 2.0;
 	let corner_radius = match bars.shape {
 		Shape::Rounded => half_thickness.min(half_length),
 		Shape::Sharp => 0.0,
@@ -184,8 +187,10 @@ fn dot_layer(crosshair: &Crosshair, scale_factor: f32) -> Option<Layer> {
 	dot.is_shown.then(|| Layer::new(vec![shape], fill, &dot.outline, scale_factor))
 }
 
-fn scaled(length_px: i32, scale_factor: f32) -> f32 {
-	(length_px as f32 * scale_factor).round()
+/// Whole pixels of the monitor. Only a length of 0 disappears.
+pub fn scaled(length_px: i32, scale_factor: f32) -> f32 {
+	let shortest = if length_px > 0 { 1.0 } else { 0.0 };
+	(length_px as f32 * scale_factor).round().max(shortest)
 }
 
 #[expect(

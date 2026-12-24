@@ -1,9 +1,4 @@
-use std::rc::Rc;
-
-use gpui::{
-	Context, Div, ElementId, Rgba, Role, SharedString, Stateful, Toggled, div,
-	prelude::*,
-};
+use gpui::{Div, ElementId, Rgba, Role, SharedString, Stateful, Toggled, div, prelude::*};
 
 use super::{icon, text_tooltip};
 use crate::settings_window::assets::Icon;
@@ -14,9 +9,14 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Contr
 	let label = label.into();
 	Control::new(id, Role::Button, label.clone(), |button| {
 		button_face(button)
-			.bg(theme::control())
-			.hover(|button| button.bg(theme::control_hover()))
-			.active(|button| button.bg(theme::control_pressed()))
+			.border_color(theme::field_border())
+			.text_color(theme::text_muted())
+			.hover(|button| {
+				button
+					.border_color(theme::field_border_hover())
+					.text_color(theme::text())
+			})
+			.active(|button| button.bg(theme::row_pressed()))
 			.child(label)
 	})
 }
@@ -29,10 +29,10 @@ pub fn primary_button(
 	let label = label.into();
 	Control::new(id, Role::Button, label.clone(), |button| {
 		button_face(button)
-			.bg(theme::accent())
-			.text_color(theme::text_on_accent())
-			.hover(|button| button.bg(theme::accent_hover()))
-			.active(|button| button.bg(theme::accent()))
+			.bg(theme::option_selected())
+			.border_color(theme::option_selected_border())
+			.hover(|button| button.border_color(theme::text_muted()))
+			.active(|button| button.bg(theme::row_pressed()))
 			.child(label)
 	})
 }
@@ -44,38 +44,47 @@ fn button_face(button: Stateful<Div>) -> Stateful<Div> {
 		.items_center()
 		.justify_center()
 		.h(theme::CONTROL_HEIGHT)
-		.px_4()
+		.px_2p5()
+		.border_1()
 		.rounded(theme::RADIUS)
-		.font_weight(theme::WEIGHT_STRONG)
 		.cursor_pointer()
 }
 
+/// The target is larger than the visible switch, which keeps its place at the edge.
 pub fn switch(id: impl Into<ElementId>, label: &'static str, is_on: bool) -> Control {
-	let (track, track_hover) = if is_on {
-		(theme::accent(), theme::accent_hover())
+	let (border, block) = if is_on {
+		(theme::accent(), theme::accent())
 	} else {
-		(theme::control_hover(), theme::control_pressed())
+		(theme::switch_off_border(), theme::switch_off_block())
 	};
-	let padding = (theme::SWITCH_HEIGHT - theme::SWITCH_THUMB_SIZE) * 0.5;
 	Control::new(id, Role::Switch, label, |switch| {
 		switch
 			.aria_toggled(toggled(is_on))
 			.flex()
 			.flex_none()
 			.items_center()
-			.when(is_on, Styled::justify_end)
-			.w(theme::SWITCH_WIDTH)
-			.h(theme::SWITCH_HEIGHT)
-			.px(padding)
-			.rounded(theme::SWITCH_HEIGHT * 0.5)
-			.bg(track)
-			.hover(|switch| switch.bg(track_hover))
+			.h(theme::ICON_BUTTON_SIZE)
+			.px_1()
+			.mr_neg_1()
+			.rounded(theme::RADIUS)
 			.cursor_pointer()
 			.child(
 				div()
-					.size(theme::SWITCH_THUMB_SIZE)
-					.rounded(theme::SWITCH_THUMB_SIZE * 0.5)
-					.bg(theme::thumb()),
+					.flex()
+					.when(is_on, Styled::justify_end)
+					.w(theme::SWITCH_WIDTH)
+					.h(theme::SWITCH_HEIGHT)
+					.p(theme::SWITCH_INSET)
+					.border_1()
+					.border_color(border)
+					.rounded(theme::RADIUS_SMALL)
+					.child(
+						div()
+							.w(theme::SWITCH_BLOCK_WIDTH)
+							.h_full()
+							.rounded_xs()
+							.bg(block),
+					),
 			)
 	})
 }
@@ -84,7 +93,6 @@ fn toggled(is_on: bool) -> Toggled {
 	if is_on { Toggled::True } else { Toggled::False }
 }
 
-/// A round button with an icon, on the stage or next to a title.
 pub fn icon_button(
 	id: impl Into<ElementId>,
 	icon: Icon,
@@ -94,7 +102,7 @@ pub fn icon_button(
 	icon_button_with_tooltip(id, icon, action.clone(), Some(action))
 }
 
-pub(super) fn icon_button_with_tooltip(
+pub fn icon_button_with_tooltip(
 	id: impl Into<ElementId>,
 	icon: Icon,
 	action: SharedString,
@@ -103,8 +111,7 @@ pub(super) fn icon_button_with_tooltip(
 	Control::new(id, Role::Button, action, |button| {
 		icon_button_face(button, icon)
 			.cursor_pointer()
-			.hover(|button| button.bg(theme::control_hover()))
-			.active(|button| button.bg(theme::control_pressed()))
+			.hover(|button| button.bg(theme::row_pressed()))
 			.when_some(tooltip, |button, text| button.tooltip(text_tooltip(text)))
 	})
 }
@@ -129,90 +136,50 @@ fn icon_button_face(button: Stateful<Div>, icon_name: Icon) -> Stateful<Div> {
 		.flex_none()
 		.items_center()
 		.justify_center()
-		.size(theme::CONTROL_HEIGHT)
-		.rounded(theme::CONTROL_HEIGHT * 0.5)
-		.bg(theme::control())
-		.child(icon(icon_name, theme::ICON_SIZE, theme::text()))
+		.size(theme::ICON_BUTTON_SIZE)
+		.rounded(theme::RADIUS)
+		.child(icon(icon_name, theme::ICON_SIZE, theme::text_muted()))
 }
 
-/// One of several choices with a picture, or a part that is on or off.
-pub fn choice(
+/// One of several options, or a part that is on or off.
+pub fn option_button(
 	id: impl Into<ElementId>,
 	role: Role,
 	label: &'static str,
 	is_selected: bool,
 	content: impl FnOnce(Rgba) -> Div,
 ) -> Control {
-	let (background, hover, picture) = if is_selected {
-		(theme::accent_surface(), theme::accent_surface_hover(), theme::accent())
+	let (background, border, border_hover, text) = if is_selected {
+		(
+			theme::option_selected(),
+			theme::option_selected_border(),
+			theme::text_low(),
+			theme::text(),
+		)
 	} else {
-		(theme::surface(), theme::control(), theme::text_muted())
+		(
+			theme::window_background(),
+			theme::field_border(),
+			theme::field_border_hover(),
+			theme::text_low(),
+		)
 	};
-	Control::new(id, role, label, |choice| {
-		choice
+	Control::new(id, role, label, |option| {
+		option
 			.aria_toggled(toggled(is_selected))
 			.flex()
 			.flex_1()
 			.min_w_0()
 			.items_center()
 			.justify_center()
-			.h(theme::LARGE_CONTROL_HEIGHT)
+			.h(theme::CONTROL_HEIGHT)
+			.border_1()
+			.border_color(border)
 			.rounded(theme::RADIUS)
 			.bg(background)
-			.hover(|choice| choice.bg(hover))
+			.text_color(text)
+			.hover(|option| option.border_color(border_hover))
 			.cursor_pointer()
-			.child(content(picture))
+			.child(content(text))
 	})
-}
-
-/// Exactly one of the options is selected.
-pub fn segmented<V: 'static>(
-	id: &'static str,
-	label: &'static str,
-	options: &[&'static str],
-	selected: usize,
-	on_select: impl Fn(&mut V, usize, &mut Context<V>) + 'static,
-	cx: &Context<V>,
-) -> Stateful<Div> {
-	let on_select = Rc::new(on_select);
-	div()
-		.id(id)
-		.role(Role::RadioGroup)
-		.aria_label(label)
-		.flex()
-		.w_full()
-		.p_1()
-		.rounded(theme::RADIUS)
-		.bg(theme::window_background())
-		.children(options.iter().enumerate().map(|(index, option)| {
-			let on_select = Rc::clone(&on_select);
-			let is_selected = selected == index;
-			let id = SharedString::from(format!("{id}-{index}"));
-			Control::new(id, Role::RadioButton, *option, |segment| {
-				segment
-					.aria_toggled(toggled(is_selected))
-					.flex()
-					.flex_1()
-					.items_center()
-					.justify_center()
-					.h(theme::CONTROL_HEIGHT)
-					.rounded(theme::RADIUS * 0.75)
-					.cursor_pointer()
-					.map(|segment| {
-						if is_selected {
-							segment.bg(theme::accent_surface())
-						} else {
-							segment
-								.text_color(theme::text_muted())
-								.hover(|segment| segment.text_color(theme::text()))
-						}
-					})
-					.child(*option)
-			})
-			.on_click(cx.listener(move |view, _, _, cx| {
-				if !is_selected {
-					on_select(view, index, cx);
-				}
-			}))
-		}))
 }

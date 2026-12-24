@@ -26,10 +26,12 @@ fn tooltip_frame(surface: Div) -> Div {
 
 fn tooltip_surface() -> Div {
 	div()
-		.px_3()
-		.py_2()
-		.rounded(theme::RADIUS_SMALL)
-		.bg(theme::control())
+		.px_2()
+		.py_1()
+		.border_1()
+		.border_color(theme::menu_border())
+		.rounded(theme::RADIUS)
+		.bg(theme::menu_background())
 		.shadow_md()
 		.font_family(theme::FONT)
 		.font_weight(theme::WEIGHT_TEXT)

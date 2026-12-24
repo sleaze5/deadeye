@@ -1,28 +1,31 @@
 mod assets;
-mod caption_buttons;
 mod color_picker;
 mod connection;
 mod controls;
 mod fields;
 mod keyboard;
-mod pages;
+mod measurement;
+mod notices;
 mod picture;
-mod profile_panel;
-mod rail;
+mod position;
+mod profile_forms;
+mod profile_pane;
 mod sections;
 mod shortcuts;
-mod stage;
 mod text_field;
 pub mod theme;
+mod title_bar;
 mod value_field;
+mod viewport;
 
-pub use assets::{MEDIUM_FONT, SEMIBOLD_FONT};
+pub use assets::REGULAR_FONT;
 
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use async_channel::Receiver;
 use deadeye::crosshair::Crosshair;
@@ -30,28 +33,26 @@ use deadeye::history::History;
 use deadeye::messages::{Action, Notification, State};
 use deadeye::metadata;
 use gpui::{
-	App, Bounds, Context, Div, ElementId, FocusHandle, KeyDownEvent, Pixels, Point,
-	Role, ScrollHandle, Size, Subscription, Task, TitlebarOptions, Window,
-	WindowBounds, WindowDecorations, WindowOptions, div, prelude::*, px, relative,
-	size,
+	App, Bounds, Context, Div, ElementId, FocusHandle, FontFeatures, KeyDownEvent,
+	Pixels, Role, ScrollHandle, Size, Stateful, Subscription, Task, TitlebarOptions,
+	Window, WindowBounds, WindowDecorations, WindowOptions, div, prelude::*, px,
+	relative, size,
 };
 
-use assets::{Assets, BOLD_FONT};
-use caption_buttons::caption_bar;
+use assets::{Assets, MEDIUM_FONT};
 use color_picker::ColorPicker;
 use connection::Connection;
-use controls::{OpenMenu, SelectEvent, scroll_indicator};
-use fields::NumberField;
-use keyboard::KeyboardNavigation;
-use picture::{StagePicture, Thumbnails};
-use profile_panel::ProfileForm;
-use sections::Section;
+use controls::{MenuSetup, OpenMenu, SelectEvent, scroll_indicator, with_menu};
+use fields::{NumberField, OutlineScope};
+use keyboard::{Control, KeyboardNavigation};
+use picture::{Preview, Silhouettes};
+use profile_forms::ProfileForm;
 use shortcuts::ShortcutRecorder;
-use value_field::ValueEdit;
+use value_field::{NumberDrag, ValueEdit};
 
 /// At a text size of 100%. The window grows with the text size of Windows.
-const WINDOW_SIZE: Size<Pixels> = size(px(1190.0), px(816.0));
-const MIN_WINDOW_SIZE: Size<Pixels> = size(px(480.0), px(560.0));
+const WINDOW_SIZE: Size<Pixels> = size(px(1200.0), px(800.0));
+const MIN_WINDOW_SIZE: Size<Pixels> = size(px(560.0), px(560.0));
 
 /// Runs until the user closes the window or the main process ends.
 pub fn run() -> ExitCode {
@@ -59,7 +60,7 @@ pub fn run() -> ExitCode {
 	let exit_code = Rc::new(Cell::new(ExitCode::SUCCESS));
 	let exit_code_of_window = Rc::clone(&exit_code);
 	gpui_platform::application().with_assets(Assets).run(move |cx: &mut App| {
-		let fonts = [MEDIUM_FONT, SEMIBOLD_FONT, BOLD_FONT].map(Cow::Borrowed).into();
+		let fonts = [REGULAR_FONT, MEDIUM_FONT].map(Cow::Borrowed).into();
 		if let Err(error) = cx.text_system().add_fonts(fonts) {
 			deadeye::logging::write(
 				"could not load the font",
@@ -124,17 +125,11 @@ fn window_options(cx: &App) -> WindowOptions {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum SelectId {
-	ProfileMenu,
-	Monitor,
-}
-
-/// What the inspector shows next to the stage.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Page {
-	Crosshair,
-	Shortcuts,
+enum MenuId {
 	App,
+	Profile,
+	Monitor,
+	Background,
 }
 
 pub struct SettingsWindow {
@@ -144,20 +139,22 @@ pub struct SettingsWindow {
 	state: State,
 	history: History,
 	failure: Option<String>,
-	page: Page,
-	open_section: Section,
-	open_menu: Option<(SelectId, OpenMenu)>,
+	open_menu: Option<(MenuId, OpenMenu)>,
 	focus_before_menu: Option<FocusHandle>,
-	inspector_scroll: ScrollHandle,
-	rail_scroll: ScrollHandle,
+	property_scroll: ScrollHandle,
+	profile_scroll: ScrollHandle,
 	track_bounds: HashMap<ElementId, Rc<Cell<Bounds<Pixels>>>>,
-	dragged_number: Option<NumberField>,
+	outline_scope: OutlineScope,
+	/// The number that the user changes, which the viewport measures.
+	active_number: Option<NumberField>,
+	number_drag: Option<NumberDrag>,
 	value_edit: Option<ValueEdit>,
 	color_picker: Option<ColorPicker>,
 	profile_form: Option<ProfileForm>,
 	shortcut_recorder: ShortcutRecorder,
-	stage_picture: StagePicture,
-	thumbnails: Thumbnails,
+	/// The viewport renders it after the layout, when its size is known.
+	preview: Rc<RefCell<Preview>>,
+	silhouettes: Silhouettes,
 	root_focus: FocusHandle,
 	_notifications: Task<()>,
 	_tab_navigation: Subscription,
@@ -173,11 +170,11 @@ impl SettingsWindow {
 		window.set_rem_size(px(
 			theme::BASE_TEXT_SIZE * crate::platform::text_scale_factor()
 		));
-		let inspector_scroll = ScrollHandle::new();
-		let rail_scroll = ScrollHandle::new();
+		let property_scroll = ScrollHandle::new();
+		let profile_scroll = ScrollHandle::new();
 		cx.set_global(KeyboardNavigation::new(vec![
-			inspector_scroll.clone(),
-			rail_scroll.clone(),
+			property_scroll.clone(),
+			profile_scroll.clone(),
 		]));
 		let root_focus = cx.focus_handle();
 		window.focus(&root_focus, cx);
@@ -186,20 +183,20 @@ impl SettingsWindow {
 			state,
 			history: History::default(),
 			failure: None,
-			page: Page::Crosshair,
-			open_section: Section::Bars,
 			open_menu: None,
 			focus_before_menu: None,
-			inspector_scroll,
-			rail_scroll,
+			property_scroll,
+			profile_scroll,
 			track_bounds: HashMap::new(),
-			dragged_number: None,
+			outline_scope: OutlineScope::Both,
+			active_number: None,
+			number_drag: None,
 			value_edit: None,
 			color_picker: None,
 			profile_form: None,
 			shortcut_recorder: ShortcutRecorder::new(cx.focus_handle()),
-			stage_picture: StagePicture::default(),
-			thumbnails: Thumbnails::default(),
+			preview: Rc::default(),
+			silhouettes: Silhouettes::default(),
 			root_focus,
 			_notifications: Self::follow_notifications(notifications, window, cx),
 			_tab_navigation: Self::follow_tab(cx),
@@ -294,8 +291,10 @@ impl SettingsWindow {
 		}
 		if !is_same_profile {
 			self.history = History::default();
+			self.outline_scope = OutlineScope::Both;
+			self.active_number = None;
+			self.number_drag = None;
 			self.value_edit = None;
-			self.dragged_number = None;
 			self.color_picker = None;
 			self.close_form_of_old_profile();
 		}
@@ -310,7 +309,7 @@ impl SettingsWindow {
 		if let Some(index) =
 			profiles.position(|profile| profile.name == self.profile_name())
 		{
-			self.rail_scroll.scroll_to_item(index);
+			self.profile_scroll.scroll_to_item(index);
 		}
 	}
 
@@ -366,20 +365,41 @@ impl SettingsWindow {
 		Rc::clone(self.track_bounds.entry(id).or_default())
 	}
 
-	fn open_menu_of(&self, select: SelectId) -> Option<OpenMenu> {
+	fn open_menu_of(&self, id: MenuId) -> Option<OpenMenu> {
 		self.open_menu
 			.as_ref()
-			.filter(|(open_select, _)| *open_select == select)
+			.filter(|(open_id, _)| *open_id == id)
 			.map(|(_, menu)| menu.clone())
 	}
 
-	fn follow_select_event(
+	/// A trigger with a menu, which calls `on_select` with the index of the option.
+	fn render_menu(
+		id: MenuId,
+		trigger: Control,
+		setup: MenuSetup,
+		on_select: impl Fn(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
+		window: &Window,
+		cx: &Context<Self>,
+	) -> Div {
+		let on_event = move |settings_window: &mut Self,
+		                     event: SelectEvent,
+		                     window: &mut Window,
+		                     cx: &mut Context<Self>| {
+			settings_window.follow_menu(id, event, window, cx);
+			if let SelectEvent::Choose(index) = event {
+				on_select(settings_window, index, window, cx);
+			}
+		};
+		with_menu(trigger, setup, on_event, window, cx)
+	}
+
+	fn follow_menu(
 		&mut self,
-		select: SelectId,
+		id: MenuId,
 		event: SelectEvent,
 		window: &mut Window,
 		cx: &mut Context<Self>,
-	) -> Option<usize> {
+	) {
 		cx.notify();
 		match event {
 			SelectEvent::Open(highlighted_index) => {
@@ -391,24 +411,15 @@ impl SettingsWindow {
 				menu.scroll.scroll_to_item(highlighted_index);
 				self.focus_before_menu = window.focused(cx);
 				window.focus(&menu.focus, cx);
-				self.open_menu = Some((select, menu));
-				None
+				self.open_menu = Some((id, menu));
 			},
 			SelectEvent::Highlight(index) => {
 				if let Some((_, menu)) = &mut self.open_menu {
 					menu.highlighted_index = index;
 					menu.scroll.scroll_to_item(index);
 				}
-				None
 			},
-			SelectEvent::Close => {
-				self.close_menu(window, cx);
-				None
-			},
-			SelectEvent::Choose(index) => {
-				self.close_menu(window, cx);
-				Some(index)
-			},
+			SelectEvent::Close | SelectEvent::Choose(_) => self.close_menu(window, cx),
 		}
 	}
 
@@ -432,95 +443,65 @@ impl SettingsWindow {
 		cx.stop_propagation();
 	}
 
-	fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
-		self.stop_recording();
-		self.page = page;
-		self.inspector_scroll.set_offset(Point::default());
-		cx.notify();
-	}
-
-	fn render_inspector(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
-		let content = div()
-			.flex()
-			.flex_col()
-			.gap_2()
-			.w_full()
-			.min_h_full()
-			// Leaves room for the focus ring of the first control.
-			.pt(theme::RING_WIDTH + theme::RING_GAP)
-			.px(theme::INSPECTOR_PADDING)
-			.pb(theme::STAGE_MARGIN)
-			.children(self.render_notices());
-		let content = match self.page {
-			Page::Crosshair => content
-				.children(self.render_profile(window, cx))
-				.children(self.render_sections(window, cx)),
-			Page::Shortcuts => content.children(self.render_shortcuts_page(cx)),
-			Page::App => content.children(self.render_app_page(cx)),
-		};
+	fn render_properties(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
 		div()
 			.relative()
-			.flex_1()
 			.min_h_0()
 			.child(
 				div()
-					.id("inspector")
-					.track_scroll(&self.inspector_scroll)
+					.id("properties")
+					.track_scroll(&self.property_scroll)
 					.size_full()
 					.overflow_y_scroll()
-					.child(content),
+					.children(self.render_sections(window, cx)),
 			)
-			.child(scroll_indicator(self.inspector_scroll.clone()))
+			.child(scroll_indicator(self.property_scroll.clone()))
 	}
 
-	/// The stage is left of the inspector, or above it in a narrow window.
-	fn render_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+	/// The viewport is left of the properties, or above them in a narrow window.
+	fn render_content(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
 		let rem_size = window.rem_size();
 		let viewport = window.viewport_size();
+		let free_width = viewport.width - theme::PROFILE_PANE_WIDTH.to_pixels(rem_size);
+		let properties_width = theme::PROPERTY_PANE_WIDTH.to_pixels(rem_size);
 		let is_wide =
 			viewport.width >= theme::WIDE_LAYOUT_MIN_WIDTH.to_pixels(rem_size);
-		let margin = theme::STAGE_MARGIN.to_pixels(rem_size);
-		let rail_width = theme::RAIL_WIDTH.to_pixels(rem_size);
+		let properties = self.render_properties(window, cx);
+		let status_width =
+			if is_wide { free_width - properties_width } else { free_width };
+		let view = div()
+			.flex()
+			.flex_col()
+			.min_w_0()
+			.min_h_0()
+			.child(self.render_viewport(window, cx))
+			.child(self.render_status_strip(status_width, window, cx));
+		let notices = self.render_notices();
 		if is_wide {
-			let inspector_width = theme::INSPECTOR_WIDTH.to_pixels(rem_size);
-			let stage_size = size(
-				viewport.width - rail_width - inspector_width,
-				viewport.height - margin * 2.0,
-			);
-			div()
-				.flex()
-				.child(self.render_stage(stage_size, window, cx).my(margin))
-				.child(
-					div()
-						.flex()
-						.flex_none()
-						.flex_col()
-						.w(inspector_width)
-						.h_full()
-						.child(caption_bar(window))
-						.child(self.render_inspector(window, cx)),
-				)
+			let view = view.flex_1().w_full();
+			let view_with_notices = div().flex().flex_1().flex_col().min_w_0().h_full();
+			div().flex().child(view_with_notices.children(notices).child(view)).child(
+				properties
+					.flex_none()
+					.w(properties_width)
+					.h_full()
+					.border_l_1()
+					.border_color(theme::separator()),
+			)
 		} else {
-			let stage_size = size(
-				viewport.width - rail_width - margin,
-				viewport.height * theme::NARROW_STAGE_SHARE,
-			);
+			let view_height = viewport.height * theme::NARROW_VIEWPORT_SHARE;
 			div()
 				.flex()
 				.flex_col()
-				.child(caption_bar(window))
-				.child(self.render_stage(stage_size, window, cx).my_2())
-				.child(self.render_inspector(window, cx))
+				.children(notices)
+				.child(view.flex_none().h(view_height))
+				.child(
+					properties.flex_1().border_t_1().border_color(theme::separator()),
+				)
 		}
 	}
-}
 
-impl Render for SettingsWindow {
-	fn render(
-		&mut self,
-		window: &mut Window,
-		cx: &mut Context<Self>,
-	) -> impl IntoElement {
+	fn render_root(&self, cx: &mut Context<Self>) -> Stateful<Div> {
 		div()
 			.id("root")
 			.role(Role::Application)
@@ -529,20 +510,45 @@ impl Render for SettingsWindow {
 			.on_key_down(cx.listener(|settings_window, event, _, cx| {
 				settings_window.follow_history_key(event, cx);
 			}))
-			.size_full()
 			.capture_any_mouse_down(cx.listener(|settings_window, _, _, cx| {
 				cx.global_mut::<KeyboardNavigation>().hide_focus();
 				settings_window.commit_value_edit(cx);
 				cx.notify();
 			}))
-			.flex()
+			.size_full()
 			.bg(theme::window_background())
 			.text_color(theme::text())
 			.text_size(theme::TEXT_BODY)
 			.font_family(theme::FONT)
+			.font_features(tabular_digits())
 			.font_weight(theme::WEIGHT_TEXT)
 			.line_height(relative(theme::LINE_HEIGHT))
-			.child(self.render_rail(window, cx))
-			.child(self.render_content(window, cx).flex_1().min_w_0().h_full())
+	}
+}
+
+/// Digits of one width, so that a number does not move while it changes.
+fn tabular_digits() -> FontFeatures {
+	FontFeatures(Arc::new(vec![("tnum".to_owned(), 1)]))
+}
+
+impl Render for SettingsWindow {
+	fn render(
+		&mut self,
+		window: &mut Window,
+		cx: &mut Context<Self>,
+	) -> impl IntoElement {
+		self.render_root(cx)
+			.flex()
+			.flex_col()
+			.child(self.render_title_bar(window, cx))
+			.child(
+				div()
+					.flex()
+					.flex_1()
+					.min_h_0()
+					.child(self.render_profile_pane(window, cx))
+					.child(self.render_content(window, cx).flex_1().min_w_0().h_full()),
+			)
+			.children(self.render_number_drag(window, cx))
 	}
 }

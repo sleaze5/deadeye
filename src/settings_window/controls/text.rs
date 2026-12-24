@@ -7,6 +7,17 @@ pub fn icon(icon: Icon, size: Rems, color: Rgba) -> Svg {
 	svg().flex_none().path(icon.path()).size(size).text_color(color)
 }
 
+/// A square of a color, with an edge that keeps a dark color visible.
+pub fn swatch(color: Rgba, size: Rems) -> Div {
+	div()
+		.flex_none()
+		.size(size)
+		.border_1()
+		.border_color(theme::swatch_border())
+		.rounded(theme::RADIUS_SMALL)
+		.bg(color)
+}
+
 pub fn muted_text(text: impl Into<SharedString>) -> Div {
 	div()
 		.text_size(theme::TEXT_SMALL)
@@ -14,13 +25,15 @@ pub fn muted_text(text: impl Into<SharedString>) -> Div {
 		.child(text.into())
 }
 
+/// The result of an action, or a problem that the user should act on.
 pub fn toned_text(text: impl Into<SharedString>, tone: Tone) -> Div {
-	let color = match tone {
-		Tone::Neutral => theme::text_muted(),
-		Tone::Good => theme::text(),
-		Tone::Warning => theme::warning(),
+	let line = div().flex().gap_2().text_size(theme::TEXT_SMALL);
+	let line = match tone {
+		Tone::Neutral => line.text_color(theme::text_muted()),
+		Tone::Good => line,
+		Tone::Warning => line.child(warning_icon()),
 	};
-	div().text_size(theme::TEXT_SMALL).text_color(color).child(text.into())
+	line.child(div().flex_1().min_w_0().child(text.into()))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -30,28 +43,13 @@ pub enum Tone {
 	Warning,
 }
 
-/// The name of the profile or of a page.
-pub fn title(text: impl Into<SharedString>) -> Stateful<Div> {
-	heading_text("title", text.into(), 1)
-		.flex_1()
-		.min_w_0()
-		.truncate()
-		.text_size(theme::TEXT_TITLE)
-		.font_weight(theme::WEIGHT_TITLE)
-}
-
 pub fn heading(text: &'static str) -> Stateful<Div> {
-	heading_text(text, text.into(), 2)
-		.text_size(theme::TEXT_HEADING)
-		.font_weight(theme::WEIGHT_STRONG)
-}
-
-fn heading_text(id: &'static str, text: SharedString, level: usize) -> Stateful<Div> {
 	div()
-		.id(id)
+		.id(text)
 		.role(Role::Heading)
-		.aria_label(text.clone())
-		.aria_level(level)
+		.aria_label(text)
+		.aria_level(2)
+		.font_weight(theme::WEIGHT_STRONG)
 		.child(text)
 }
 
@@ -63,12 +61,18 @@ pub fn notice(id: &'static str, text: impl Into<SharedString>) -> Stateful<Div> 
 		.role(Role::Alert)
 		.aria_label(text.clone())
 		.flex()
+		.flex_none()
 		.items_center()
-		.gap_3()
-		.p_4()
-		.rounded(theme::RADIUS)
-		.bg(theme::warning_surface())
-		.text_size(theme::TEXT_SMALL)
-		.child(icon(Icon::Warning, theme::ICON_SIZE, theme::warning()))
+		.gap_2p5()
+		.px(theme::PANE_PADDING)
+		.py_2()
+		.border_b_1()
+		.border_color(theme::separator())
+		.bg(theme::row_selected())
+		.child(warning_icon())
 		.child(div().flex_1().min_w_0().child(text))
+}
+
+fn warning_icon() -> Svg {
+	icon(Icon::Warning, theme::ICON_SIZE, theme::accent())
 }

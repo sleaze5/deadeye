@@ -1,22 +1,19 @@
 use deadeye::crosshair::Color;
 use deadeye::hsv::Hsv;
 use gpui::{
-	Context, Div, KeyDownEvent, KeyUpEvent, Point, Rems, Rgba, Role, SharedString,
-	Stateful, Window, div, linear_color_stop, linear_gradient, prelude::*, relative,
-	rgb,
+	Context, Div, KeyDownEvent, KeyUpEvent, Point, Rgba, Role, SharedString, Window,
+	div, linear_color_stop, linear_gradient, prelude::*, relative, rgb,
 };
 
-use super::assets::Icon;
-use super::controls::{PointerArea, icon, pointer_area, text_tooltip, wide_row};
-use super::fields::ColorField;
-use super::keyboard::{Control, focus_ring};
-use super::rail::selection_ring;
-use super::value_field::ValueField;
+use super::controls::{PointerArea, pointer_area, row, swatch, text_tooltip};
+use super::fields::{ColorField, NumberField};
+use super::keyboard::Control;
+use super::value_field::{ValueField, field_frame, property_label};
 use super::{SettingsWindow, theme};
 
 /// Bright colors that no game scene has much of.
 const FILL_PRESETS: [(&str, Color); 6] = [
-	("Pink", Color::new(0xFF, 0x6B, 0xAE)),
+	("Pink", Color::new(0xFF, 0x4F, 0x9A)),
 	("White", Color::WHITE),
 	("Cyan", Color::new(0x00, 0xE5, 0xFF)),
 	("Green", Color::new(0x46, 0xFF, 0x6B)),
@@ -36,8 +33,6 @@ const OUTLINE_PRESETS: [(&str, Color); 6] = [
 const HUE_STOPS: [u32; 7] = [
 	0xFF_00_00, 0xFF_FF_00, 0x00_FF_00, 0x00_FF_FF, 0x00_00_FF, 0xFF_00_FF, 0xFF_00_00,
 ];
-/// The mark stays inside the strip, as the thumb of a slider does.
-const HUE_INSET: Rems = Rems(theme::SLIDER_THUMB_SIZE.0 / 2.0);
 const FULL_CIRCLE_DEGREES: f32 = 360.0;
 const KEY_STEP: f32 = 0.02;
 /// Right and up in degrees, as CSS counts them.
@@ -58,78 +53,58 @@ pub(super) struct ColorPicker {
 }
 
 impl SettingsWindow {
-	/// The presets and a swatch that opens the color picker.
+	/// The color with its code and its opacity. The swatch opens the color picker below.
 	pub(super) fn render_color(
 		&mut self,
 		field: ColorField,
+		opacity: NumberField,
 		window: &Window,
 		cx: &mut Context<Self>,
 	) -> Div {
 		let color = field.get(&self.state.crosshair);
 		let is_open = self.is_picker_open(field);
-		let presets = match field {
-			ColorField::Fill(_) => FILL_PRESETS,
-			ColorField::Outline(_) => OUTLINE_PRESETS,
-		};
-		let is_preset = presets.iter().any(|(_, preset)| *preset == color);
-		let ring = || {
-			let radius = (theme::SWATCH_SIZE * 0.5).to_pixels(window.rem_size());
-			selection_ring(radius, theme::text())
-		};
-		let preset_swatches = presets.map(|(name, preset)| {
-			let id = SharedString::from(format!("{field:?}-preset-{name}"));
-			let is_selected = preset == color;
-			Control::new(id, Role::RadioButton, name, |control| {
-				swatch(control, to_rgba(preset))
-					.aria_selected(is_selected)
-					.tooltip(text_tooltip(name))
-					.when(is_selected, |swatch| swatch.child(ring()))
-			})
-			.on_click(cx.listener(move |settings_window, _, _, cx| {
-				settings_window.pick_color(field, preset, cx);
-			}))
-		});
-		let own_background = if is_preset { theme::control() } else { to_rgba(color) };
+		let is_active = is_open
+			|| self.is_editing(ValueField::Color(field))
+			|| self.active_number == Some(opacity);
 		let own_color = Control::new(
 			SharedString::from(format!("{field:?}-swatch")),
 			Role::ColorWell,
 			field.label(),
 			|control| {
-				swatch(control, own_background)
+				control
 					.aria_value(color.to_string())
 					.aria_expanded(is_open)
-					.tooltip(text_tooltip(if is_open {
-						"Close the color picker"
-					} else {
-						"Select another color"
-					}))
-					.when(!is_preset, |swatch| swatch.child(ring()))
-					.child(icon(
-						Icon::Edit,
-						theme::ICON_SIZE,
-						legible_on(own_background),
-					))
+					.flex()
+					.flex_none()
+					.items_center()
+					.justify_center()
+					.w(theme::CONTROL_HEIGHT)
+					.h_full()
+					.cursor_pointer()
+					.tooltip(text_tooltip("Color picker"))
+					.child(swatch(to_rgba(color), theme::SWATCH_SIZE))
 			},
 		)
+		.focus_inside()
 		.on_click(cx.listener(move |settings_window, _, _, cx| {
 			settings_window.toggle_picker(field, cx);
 		}));
+		let color_row = row(
+			property_label("Color", is_active, None),
+			field_frame(div().id(field.label()), is_active)
+				.flex()
+				.flex_1()
+				.min_w_0()
+				.items_center()
+				.child(own_color)
+				.child(self.render_color_code(field, cx))
+				.child(self.render_opacity(opacity, cx)),
+		);
 		div()
 			.flex()
 			.flex_col()
-			.gap_4()
-			.child(
-				div()
-					.id(field.label())
-					.role(Role::RadioGroup)
-					.aria_label(field.label())
-					.flex()
-					.justify_between()
-					.px_1()
-					.py_1()
-					.children(preset_swatches)
-					.child(own_color),
-			)
+			.gap_2()
+			.child(color_row)
 			.when(is_open, |rows| rows.child(self.render_picker(field, window, cx)))
 	}
 
@@ -156,13 +131,42 @@ impl SettingsWindow {
 		div()
 			.flex()
 			.flex_col()
-			.gap_3()
+			.gap_2()
+			.pl(theme::LABEL_WIDTH)
+			.pb_1()
 			.child(self.render_color_area(field, window, cx))
 			.child(self.render_hue_strip(field, window, cx))
-			.child(wide_row(
-				div().text_color(theme::text_muted()).child("Color code"),
-				self.render_value_at_edge(ValueField::Color(field), cx),
-			))
+			.child(self.render_presets(field, cx))
+	}
+
+	fn render_presets(&self, field: ColorField, cx: &mut Context<Self>) -> Div {
+		let color = field.get(&self.state.crosshair);
+		let presets = match field {
+			ColorField::Fill(_) => FILL_PRESETS,
+			ColorField::Outline(_) => OUTLINE_PRESETS,
+		};
+		div().flex().justify_between().children(presets.map(|(name, preset)| {
+			let id = SharedString::from(format!("{field:?}-preset-{name}"));
+			let is_selected = preset == color;
+			Control::new(id, Role::RadioButton, name, |control| {
+				control
+					.aria_selected(is_selected)
+					.p_0p5()
+					.border_1()
+					.border_color(if is_selected {
+						theme::text()
+					} else {
+						theme::window_background()
+					})
+					.rounded(theme::RADIUS)
+					.cursor_pointer()
+					.tooltip(text_tooltip(name))
+					.child(swatch(to_rgba(preset), theme::SWATCH_SIZE))
+			})
+			.on_click(cx.listener(move |settings_window, _, _, cx| {
+				settings_window.pick_color(field, preset, cx);
+			}))
+		}))
 	}
 
 	/// The saturation grows to the right, and the brightness grows to the top.
@@ -210,23 +214,10 @@ impl SettingsWindow {
 					))
 					.w_full()
 					.h(theme::COLOR_AREA_HEIGHT)
-					.rounded(theme::RADIUS)
 					.bg(to_rgba(pure_hue.into()))
 					.cursor_crosshair()
-					.child(
-						div()
-							.absolute()
-							.inset_0()
-							.rounded(theme::RADIUS)
-							.bg(white_to_clear),
-					)
-					.child(
-						div()
-							.absolute()
-							.inset_0()
-							.rounded(theme::RADIUS)
-							.bg(clear_to_black),
-					)
+					.child(div().absolute().inset_0().bg(white_to_clear))
+					.child(div().absolute().inset_0().bg(clear_to_black))
 					.child(color_mark(hsv))
 					.on_key_down(cx.listener(
 						|settings_window, event: &KeyDownEvent, _, cx| {
@@ -282,9 +273,10 @@ impl SettingsWindow {
 				.flex()
 				.items_center()
 				.w_full()
-				.h(theme::SLIDER_HEIGHT)
+				.h(theme::ICON_BUTTON_SIZE)
 				.cursor_pointer()
 				.child(hue_track())
+				.child(hue_mark(hue_degrees))
 				.on_key_down(cx.listener(
 					|settings_window, event: &KeyDownEvent, _, cx| {
 						let change = match event.keystroke.key.as_str() {
@@ -304,10 +296,6 @@ impl SettingsWindow {
 				.on_key_up(cx.listener(|settings_window, _: &KeyUpEvent, _, cx| {
 					settings_window.change_picker(|_| {}, true, cx);
 				}))
-		})
-		.focus_part({
-			let ring = focus_ring((theme::SLIDER_THUMB_SIZE * 0.5).into(), window);
-			move |is_focused| hue_mark(hue_degrees, is_focused.then_some(ring))
 		});
 		div().child(strip).children(capture)
 	}
@@ -315,10 +303,6 @@ impl SettingsWindow {
 	fn picker_area(&mut self, part: PickerPart, id: &SharedString) -> PointerArea {
 		PointerArea {
 			bounds: self.track_bounds(id.clone().into()),
-			inset: match part {
-				PickerPart::SaturationAndValue => gpui::rems(0.0),
-				PickerPart::Hue => HUE_INSET,
-			},
 			is_dragging: self
 				.color_picker
 				.as_ref()
@@ -369,72 +353,44 @@ impl SettingsWindow {
 	}
 }
 
-fn swatch(control: Stateful<Div>, color: Rgba) -> Stateful<Div> {
-	control
-		.flex()
-		.flex_none()
-		.items_center()
-		.justify_center()
-		.size(theme::SWATCH_SIZE)
-		.rounded(theme::SWATCH_SIZE * 0.5)
-		.bg(color)
-		.cursor_pointer()
-}
-
 fn color_mark(hsv: Hsv) -> Div {
-	let radius = theme::COLOR_MARK_SIZE * 0.5;
 	div()
 		.absolute()
 		.left(relative(hsv.saturation))
 		.top(relative(1.0 - hsv.value))
-		.ml(-radius)
-		.mt(-radius)
+		.ml(-theme::COLOR_MARK_SIZE * 0.5)
+		.mt(-theme::COLOR_MARK_SIZE * 0.5)
 		.size(theme::COLOR_MARK_SIZE)
-		.rounded(radius)
-		.border_color(theme::thumb())
-		.border(theme::RING_WIDTH)
-		.shadow_md()
+		.border_1()
+		.border_color(theme::window_background())
+		.child(div().size_full().border_1().border_color(theme::text()))
 }
 
-/// The round ends keep the color of the ends of the strip.
 fn hue_track() -> Div {
-	let radius = theme::SLIDER_TRACK_HEIGHT * 0.5;
-	let end = || div().flex_none().w(HUE_INSET).h_full().bg(rgb(HUE_STOPS[0]));
-	div()
-		.flex()
-		.w_full()
-		.h(theme::SLIDER_TRACK_HEIGHT)
-		.child(end().rounded_l(radius))
-		.children(HUE_STOPS.array_windows().map(|[start, end]| {
+	div().flex().w_full().h(theme::HUE_STRIP_HEIGHT).children(
+		HUE_STOPS.array_windows().map(|[start, end]| {
 			div().flex_1().h_full().bg(linear_gradient(
 				TO_RIGHT,
 				linear_color_stop(rgb(*start), 0.0),
 				linear_color_stop(rgb(*end), 1.0),
 			))
-		}))
-		.child(end().rounded_r(radius))
+		}),
+	)
 }
 
-fn hue_mark(hue_degrees: f32, focus_ring: Option<Div>) -> Div {
-	let hue = Hsv { hue_degrees, saturation: 1.0, value: 1.0 };
-	let mark = div()
+fn hue_mark(hue_degrees: f32) -> Div {
+	div()
 		.absolute()
+		.top_0()
+		.bottom_0()
 		.left(relative(hue_degrees / FULL_CIRCLE_DEGREES))
-		.ml(-HUE_INSET)
-		.size(theme::SLIDER_THUMB_SIZE)
-		.rounded(HUE_INSET)
-		.bg(to_rgba(hue.into()))
-		.border_color(theme::thumb())
-		.border(theme::RING_WIDTH)
-		.shadow_md()
-		.children(focus_ring);
-	div().absolute().top_0().bottom_0().left(HUE_INSET).right(HUE_INSET).child(mark)
-}
-
-/// Dark or light, whichever stands out on the color.
-fn legible_on(color: Rgba) -> Rgba {
-	let brightness = 0.3 * color.r + 0.59 * color.g + 0.11 * color.b;
-	if brightness > 0.5 { theme::text_on_accent() } else { theme::text() }
+		.ml(-theme::HUE_MARK_WIDTH * 0.5)
+		.w(theme::HUE_MARK_WIDTH)
+		.my_auto()
+		.h(theme::HUE_STRIP_HEIGHT + theme::HUE_MARK_WIDTH)
+		.border_1()
+		.border_color(theme::window_background())
+		.child(div().size_full().border_1().border_color(theme::text()))
 }
 
 pub(super) fn to_rgba(color: Color) -> Rgba {

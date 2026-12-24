@@ -4,12 +4,11 @@ use std::rc::Rc;
 
 use gpui::{
 	Anchor, Bounds, Context, Div, FocusHandle, KeyDownEvent, KeyUpEvent, MouseButton,
-	MouseDownEvent, MouseMoveEvent, Pixels, Role, ScrollHandle, SharedString, Stateful,
-	Window, anchored, deferred, div, prelude::*,
+	MouseDownEvent, MouseMoveEvent, Pixels, Rgba, Role, ScrollHandle, SharedString,
+	Stateful, Window, anchored, deferred, div, prelude::*,
 };
 
-use super::buttons::icon_button_with_tooltip;
-use super::{float_over_window, icon, pointer_layer};
+use super::{float_over_window, icon, pointer_layer, swatch};
 use crate::settings_window::assets::Icon;
 use crate::settings_window::keyboard::Control;
 use crate::settings_window::theme;
@@ -32,9 +31,9 @@ fn remember_trigger_width(id: &SharedString, child_bounds: &[Bounds<Pixels>]) {
 }
 
 struct MenuSize {
-	pub min_width: Pixels,
-	pub max_width: Pixels,
-	pub max_height: Pixels,
+	min_width: Pixels,
+	max_width: Pixels,
+	max_height: Pixels,
 }
 
 fn menu_size(id: &SharedString, window: &Window) -> MenuSize {
@@ -58,19 +57,26 @@ fn menu_size(id: &SharedString, window: &Window) -> MenuSize {
 #[derive(Default)]
 pub struct SelectOption {
 	pub label: SharedString,
-	/// A secondary fact, or the reason why nobody can choose the option.
+	/// A color that the option stands for.
+	pub swatch: Option<Rgba>,
+	/// A secondary fact, or the reason why nobody can select the option.
 	pub detail: SharedString,
 	pub is_disabled: bool,
 }
 
-pub struct SelectSetup {
+pub struct MenuSetup {
 	pub id: SharedString,
-	/// The name of the setting for screen readers.
-	pub label: &'static str,
-	pub selected_label: SharedString,
 	pub selected_index: Option<usize>,
 	pub options: Vec<SelectOption>,
 	pub open_menu: Option<OpenMenu>,
+	pub placement: MenuPlacement,
+}
+
+/// The side of the trigger on which the menu opens.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MenuPlacement {
+	Above,
+	Below,
 }
 
 #[derive(Clone)]
@@ -88,68 +94,52 @@ pub enum SelectEvent {
 	Choose(usize),
 }
 
-/// A field that shows the selected option and opens the others.
-pub fn select<V: 'static>(
-	setup: SelectSetup,
-	on_event: impl Fn(&mut V, SelectEvent, &mut Window, &mut Context<V>) + 'static,
-	window: &Window,
-	cx: &Context<V>,
-) -> Div {
-	let is_open = setup.open_menu.is_some();
-	let trigger =
-		Control::new(setup.id.clone(), Role::ComboBox, setup.label, |trigger| {
-			trigger
-				.aria_value(setup.selected_label.clone())
-				.aria_expanded(is_open)
-				.flex()
-				.items_center()
-				.gap_2()
-				.w_full()
-				.h(theme::LARGE_CONTROL_HEIGHT)
-				.px_4()
-				.rounded(theme::RADIUS)
-				.bg(if is_open { theme::control() } else { theme::surface() })
-				.cursor_pointer()
-				.hover(|trigger| trigger.bg(theme::control()))
-				.child(
-					div()
-						.flex_1()
-						.min_w_0()
-						.truncate()
-						.child(setup.selected_label.clone()),
-				)
-				.child(icon(Icon::ChevronDown, theme::ICON_SIZE, theme::text_muted()))
-		});
-	menu_below(trigger, setup, on_event, window, cx)
+/// A field that shows the selected option. [`with_menu`] adds the others.
+pub fn select_field(
+	id: SharedString,
+	label: &'static str,
+	selected_label: SharedString,
+	is_open: bool,
+) -> Control {
+	Control::new(id, Role::ComboBox, label, |field| {
+		field
+			.aria_value(selected_label.clone())
+			.aria_expanded(is_open)
+			.flex()
+			.items_center()
+			.gap_2()
+			.w_full()
+			.h(theme::CONTROL_HEIGHT)
+			.pl_2()
+			.pr_1p5()
+			.border_1()
+			.border_color(if is_open {
+				theme::field_border_hover()
+			} else {
+				theme::field_border()
+			})
+			.rounded(theme::RADIUS)
+			.bg(theme::field())
+			.hover(|field| field.border_color(theme::field_border_hover()))
+			.cursor_pointer()
+			.child(div().flex_1().min_w_0().truncate().child(selected_label))
+			.child(icon(Icon::ChevronDown, theme::SMALL_ICON_SIZE, theme::text_muted()))
+	})
 }
 
-/// A round button that opens a menu of actions.
-pub fn menu_button<V: 'static>(
-	setup: SelectSetup,
-	on_event: impl Fn(&mut V, SelectEvent, &mut Window, &mut Context<V>) + 'static,
-	window: &Window,
-	cx: &Context<V>,
-) -> Div {
-	// A tooltip would cover the open menu.
-	let tooltip = setup.open_menu.is_none().then_some(setup.label);
-	let trigger = icon_button_with_tooltip(
-		setup.id.clone(),
-		Icon::More,
-		setup.label.into(),
-		tooltip,
-	);
-	menu_below(trigger, setup, on_event, window, cx).flex_none()
-}
-
-fn menu_below<V: 'static>(
+/// Opens a menu when the user clicks the trigger.
+pub fn with_menu<V: 'static>(
 	trigger: Control,
-	setup: SelectSetup,
+	setup: MenuSetup,
 	on_event: impl Fn(&mut V, SelectEvent, &mut Window, &mut Context<V>) + 'static,
 	window: &Window,
 	cx: &Context<V>,
 ) -> Div {
 	let on_event = Rc::new(on_event);
-	let first_highlighted = setup.selected_index.unwrap_or(0);
+	let first_highlighted = setup
+		.selected_index
+		.or_else(|| setup.options.iter().position(|option| !option.is_disabled))
+		.unwrap_or_default();
 	let trigger = trigger.on_click(cx.listener({
 		let on_event = Rc::clone(&on_event);
 		move |view, _, window, cx| {
@@ -158,8 +148,7 @@ fn menu_below<V: 'static>(
 	}));
 	let trigger_id = setup.id.clone();
 	let container = div()
-		.flex()
-		.flex_col()
+		.relative()
 		.min_w_0()
 		.child(trigger)
 		.on_children_prepainted(move |bounds, _, _| {
@@ -175,7 +164,7 @@ fn menu_below<V: 'static>(
 				}
 			}
 		}));
-	let Some(open_menu) = setup.open_menu else {
+	let Some(open_menu) = setup.open_menu.clone() else {
 		return container;
 	};
 	let dismiss_layer = pointer_layer(window).on_mouse_down(
@@ -187,44 +176,37 @@ fn menu_below<V: 'static>(
 			}
 		}),
 	);
-	let menu = MenuSetup {
-		size: menu_size(&setup.id, window),
-		id: setup.id,
-		options: setup.options,
-		selected_index: setup.selected_index,
-		open_menu,
+	let size = menu_size(&setup.id, window);
+	// An anchored element starts at the corner of its empty parent.
+	let corner = div().absolute().left_0();
+	let (corner, anchor) = match setup.placement {
+		MenuPlacement::Above => (corner.top_0(), Anchor::BottomLeft),
+		MenuPlacement::Below => (corner.top_full(), Anchor::TopLeft),
 	};
-	// An anchored element starts at its empty parent, below the trigger.
 	container.child(float_over_window(dismiss_layer)).child(
-		div().h_0().child(
+		corner.child(
 			deferred(
 				anchored()
 					.snap_to_window_with_margin(theme::MENU_MARGIN)
-					.anchor(Anchor::TopLeft)
-					.child(select_menu(menu, &on_event, cx)),
+					.anchor(anchor)
+					.child(menu_of_options(setup, open_menu, &size, &on_event, cx)),
 			)
 			.with_priority(MENU_PRIORITY),
 		),
 	)
 }
 
-struct MenuSetup {
-	pub id: SharedString,
-	pub size: MenuSize,
-	pub options: Vec<SelectOption>,
-	pub selected_index: Option<usize>,
-	pub open_menu: OpenMenu,
-}
-
-fn select_menu<V: 'static, F>(
+fn menu_of_options<V: 'static, F>(
 	setup: MenuSetup,
+	open_menu: OpenMenu,
+	size: &MenuSize,
 	on_event: &Rc<F>,
 	cx: &Context<V>,
 ) -> Stateful<Div>
 where
 	F: Fn(&mut V, SelectEvent, &mut Window, &mut Context<V>) + 'static,
 {
-	let OpenMenu { highlighted_index, focus, scroll, .. } = setup.open_menu;
+	let OpenMenu { highlighted_index, focus, scroll } = open_menu;
 	let option_count = setup.options.len();
 	let on_key_down = Rc::clone(on_event);
 	let on_key_up = Rc::clone(on_event);
@@ -237,13 +219,15 @@ where
 		.track_focus(&focus)
 		.track_scroll(&scroll)
 		.my_1()
-		.min_w(setup.size.min_width)
-		.max_w(setup.size.max_width)
-		.max_h(setup.size.max_height)
+		.min_w(size.min_width)
+		.max_w(size.max_width)
+		.max_h(size.max_height)
 		.overflow_y_scroll()
-		.p_2()
-		.rounded(theme::RADIUS)
-		.bg(theme::surface())
+		.py_1()
+		.border_1()
+		.border_color(theme::menu_border())
+		.rounded(theme::RADIUS_MENU)
+		.bg(theme::menu_background())
 		.shadow_lg()
 		// Without occlusion, the pointer layer takes the press and closes the menu.
 		.occlude()
@@ -291,10 +275,19 @@ where
 						);
 					}))
 				})
-				.when(is_selected, |row| {
-					row.child(icon(Icon::Check, theme::ICON_SIZE, theme::accent()))
-				})
+				.when(is_selected, |row| row.child(selection_bar()))
 		}))
+}
+
+/// Marks the selected row at its left edge.
+pub fn selection_bar() -> Div {
+	div()
+		.absolute()
+		.top_0()
+		.bottom_0()
+		.left_0()
+		.w(theme::SELECTION_BAR_WIDTH)
+		.bg(theme::accent())
 }
 
 /// A click on the selected option only closes the menu.
@@ -311,25 +304,27 @@ fn option_row(
 	option: SelectOption,
 	is_highlighted: bool,
 ) -> Stateful<Div> {
-	let label = div().flex_1().min_w_0().truncate().child(option.label.clone());
+	let label = div()
+		.flex_1()
+		.min_w_0()
+		.truncate()
+		.when(option.is_disabled, |label| label.text_color(theme::text_low()))
+		.child(option.label.clone());
 	div()
 		.id(index)
 		.role(Role::ListBoxOption)
 		.aria_label(option.label)
 		.aria_description(option.detail.clone())
 		.when(is_highlighted, StatefulInteractiveElement::aria_active_descendant)
+		.relative()
 		.flex()
 		.items_center()
-		.gap_3()
-		.min_h(theme::MENU_ROW_HEIGHT)
+		.gap_2p5()
+		.h(theme::MENU_ROW_HEIGHT)
 		.px_3()
-		.rounded(theme::RADIUS_SMALL)
-		.when(is_highlighted, |row| row.bg(theme::control()))
-		.child(if option.is_disabled {
-			label.opacity(theme::INACTIVE_OPACITY)
-		} else {
-			label
-		})
+		.when(is_highlighted, |row| row.bg(theme::row_selected()))
+		.children(option.swatch.map(|color| swatch(color, theme::SMALL_ICON_SIZE)))
+		.child(label)
 		.when(!option.is_disabled, Styled::cursor_pointer)
 		.child(
 			div()
