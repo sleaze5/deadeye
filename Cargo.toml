@@ -7,7 +7,7 @@ name = "deadeye"
 publish = false
 repository = "https://github.com/sleaze5/deadeye"
 rust-version = "1.100"
-version = "2.0.0"
+version = "2.0.1"
 
 [workspace]
 members = [ "xtask" ]
@@ -18,11 +18,11 @@ gpui = { version = "0.3.0", default-features = false }
 gpui_platform = { version = "0.3.0", default-features = false }
 # GPUI takes the pixels of an image in the frames of this crate.
 image = { version = "0.25.10", default-features = false }
-serde = { version = "1.0.229", features = [ "derive" ] }
-serde_json = "1.0.151"
+serde = { version = "1.0.230", features = [ "derive" ] }
+serde_json = "1.0.157"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { version = "0.101.0", features = [
 	"Win32_Foundation",
 	"Win32_Graphics_Dwm",
 	"Win32_Graphics_Gdi",

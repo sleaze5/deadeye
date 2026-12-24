@@ -125,7 +125,11 @@ fn workspace_root() -> PathBuf {
 }
 
 fn render_svg(svg_path: &Path, size: u32) -> Result<RgbaImage> {
-	let tree = usvg::Tree::from_data(&fs::read(svg_path)?, &usvg::Options::default())?;
+	let tree = usvg::Tree::from_data(
+		&fs::read(svg_path)?,
+		&usvg::Options::default(),
+		&usvg::Resolvers::default(),
+	)?;
 	let mut pixmap = tiny_skia::Pixmap::new(size, size).ok_or("invalid render size")?;
 	let scale_x = size as f32 / tree.size().width();
 	let scale_y = size as f32 / tree.size().height();

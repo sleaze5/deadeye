@@ -1,4 +1,4 @@
-use std::io::{self, BufReader};
+use std::io;
 use std::thread;
 
 use async_channel::{Receiver, unbounded};
@@ -29,7 +29,7 @@ impl Connection {
 pub fn listen() -> Receiver<Notification> {
 	let (sender, receiver) = unbounded();
 	thread::spawn(move || {
-		for notification in read_messages(BufReader::new(io::stdin())) {
+		for notification in read_messages(io::stdin().lock()) {
 			if sender.send_blocking(notification).is_err() {
 				break;
 			}
