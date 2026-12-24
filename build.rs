@@ -4,9 +4,10 @@ mod metadata;
 
 /// Only the settings process needs these libraries, so the main process never loads
 /// them.
-const SETTINGS_PROCESS_LIBRARIES: [&str; 9] = [
+const SETTINGS_PROCESS_LIBRARIES: [&str; 10] = [
 	"comctl32.dll",
 	"d3d11.dll",
+	"dcomp.dll",
 	"dwrite.dll",
 	"dxgi.dll",
 	"icuuc.dll",
