@@ -2,7 +2,7 @@ use std::ptr;
 
 use deadeye::canvas::{Area, Canvas};
 use deadeye::crosshair::{Color, Crosshair};
-use deadeye::render::render_silhouette;
+use deadeye::render::render_thumbnail;
 use gpui::Rgba;
 use windows_sys::Win32::Foundation::{COLORREF, HANDLE, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -129,12 +129,7 @@ impl<'a> Painter<'a> {
 		}
 		match &placed.item {
 			Item::Profile { profile, is_selected } => {
-				let color = if *is_selected || is_highlighted {
-					Color::WHITE
-				} else {
-					theme::silhouette_muted()
-				};
-				self.paint_picture(canvas, area, &profile.crosshair, color);
+				self.paint_picture(canvas, area, &profile.crosshair);
 				if *is_selected {
 					let width = self.metrics.pixels(theme::SELECTION_BAR_WIDTH);
 					let bar = Area { width, ..area };
@@ -153,17 +148,10 @@ impl<'a> Painter<'a> {
 		clippy::cast_sign_loss,
 		reason = "The row is inside the small menu."
 	)]
-	fn paint_picture(
-		&self,
-		canvas: &mut Canvas<'_>,
-		row: Area,
-		crosshair: &Crosshair,
-		color: Color,
-	) {
+	fn paint_picture(&self, canvas: &mut Canvas<'_>, row: Area, crosshair: &Crosshair) {
 		let max_side_length = self.metrics.rems(theme::PROFILE_PICTURE_SIZE);
-		let image = render_silhouette(
+		let image = render_thumbnail(
 			crosshair,
-			color,
 			max_side_length as usize,
 			self.metrics.rem_size / theme::BASE_TEXT_SIZE,
 		);

@@ -179,7 +179,7 @@ Each entry gives a term and its meaning. The words after "Not:" must not name th
 - background: The color behind the preview, which imitates a place in a game. Not: scene, backdrop.
 - property: In code and documents only: a value of the crosshair that the user changes, with its row. Not: attribute, parameter.
 - section: The properties of one part of the crosshair, such as Bars or Position. Not: panel, tab, accordion.
-- silhouette: In code and documents only: the picture of a crosshair in one color, in a list of profiles. Not: thumbnail, icon (for a crosshair).
+- thumbnail: In code and documents only: the small picture of a crosshair in a list of profiles, in the colors of its parts. Not: silhouette, icon (for a crosshair).
 - profile: A saved crosshair with its position. Not: preset (for a profile), config, theme.
 - preset: A built-in color in the color picker. Not: profile (for a preset), swatch.
 

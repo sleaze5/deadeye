@@ -1,4 +1,4 @@
-use deadeye::crosshair::{Color, Crosshair};
+use deadeye::crosshair::Crosshair;
 use deadeye::messages::Action;
 use deadeye::profiles::{Profile, is_default};
 use gpui::{ClickEvent, Context, Div, Img, Role, SharedString, Window, div, prelude::*};
@@ -46,7 +46,7 @@ impl SettingsWindow {
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) -> Div {
-		self.silhouettes.keep(&self.state.profiles, window);
+		self.thumbnails.keep(&self.state.profiles, window);
 		let rows: Vec<Div> = (0..self.state.profiles.len())
 			.map(|index| self.render_profile_row(index, window, cx))
 			.collect();
@@ -114,10 +114,8 @@ impl SettingsWindow {
 			// The main process can still have an older edit.
 			crosshair: if is_selected { self.state.crosshair } else { saved.crosshair },
 		};
-		let color = if is_selected { Color::WHITE } else { theme::silhouette_muted() };
-		let picture = self.silhouettes.show(
+		let picture = self.thumbnails.show(
 			&profile,
-			color,
 			theme::PROFILE_PICTURE_SIZE.to_pixels(window.rem_size()),
 			window,
 		);

@@ -93,7 +93,7 @@ Every interactive building block shows each state that applies to it, in the sam
 ### Color
 
 - Pink is the only accent. It marks what is on, what is selected, what the user changes at the moment, and what needs attention. Do not use it for decoration, and do not add another accent.
-- The colors of the crosshair appear only in the preview, the swatches, and the color picker. A picture of a crosshair in a list has one color, white when it is selected and gray when it is not, so that the list stays quiet.
+- The colors of the crosshair appear only in the preview, the thumbnails, the swatches, and the color picker. A thumbnail shows each part in its own color, so that the user recognizes a crosshair in a list. It leaves out the outline and the opacity, and lightens a color that is too dark for the list.
 
 ### Layout
 

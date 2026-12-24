@@ -45,7 +45,7 @@ use connection::Connection;
 use controls::{MenuSetup, OpenMenu, SelectEvent, scroll_indicator, with_menu};
 use fields::NumberField;
 use keyboard::{Control, KeyboardNavigation};
-use picture::{Preview, Silhouettes};
+use picture::{Preview, Thumbnails};
 use profile_forms::ProfileForm;
 use shortcuts::ShortcutRecorder;
 use value_field::{NumberDrag, ValueEdit};
@@ -153,7 +153,7 @@ pub struct SettingsWindow {
 	shortcut_recorder: ShortcutRecorder,
 	/// The viewport renders it after the layout, when its size is known.
 	preview: Rc<RefCell<Preview>>,
-	silhouettes: Silhouettes,
+	thumbnails: Thumbnails,
 	root_focus: FocusHandle,
 	_notifications: Task<()>,
 	_tab_navigation: Subscription,
@@ -194,7 +194,7 @@ impl SettingsWindow {
 			profile_form: None,
 			shortcut_recorder: ShortcutRecorder::new(cx.focus_handle()),
 			preview: Rc::default(),
-			silhouettes: Silhouettes::default(),
+			thumbnails: Thumbnails::default(),
 			root_focus,
 			_notifications: Self::follow_notifications(notifications, window, cx),
 			_tab_navigation: Self::follow_tab(cx),

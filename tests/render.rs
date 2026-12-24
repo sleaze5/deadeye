@@ -1,5 +1,5 @@
 use deadeye::crosshair::{Bars, Color, Crosshair, Dot, Outline, Shape};
-use deadeye::render::{CrosshairImage, bar_edges, render_crosshair, render_silhouette};
+use deadeye::render::{CrosshairImage, bar_edges, render_crosshair, render_thumbnail};
 
 const WHITE_PIXEL: u32 = 0xFFFF_FFFF;
 const BLACK_PIXEL: u32 = 0xFF00_0000;
@@ -157,24 +157,35 @@ fn an_enlarged_image_repeats_each_pixel() {
 }
 
 #[test]
-fn a_silhouette_shows_every_part_in_one_color() {
-	let red = Color::new(0xFF, 0x00, 0x00);
-	let bars = Bars { color: red, opacity_percent: 20, ..Bars::default() };
-	let crosshair = Crosshair { bars, ..Crosshair::default() };
-	let white = Bars { outline: without_outline(), ..Bars::default() };
-	let expected = Crosshair {
-		bars: white,
-		dot: Dot { outline: without_outline(), ..Dot::default() },
-		..Crosshair::default()
+fn a_thumbnail_keeps_the_color_of_each_part() {
+	let thumbnail_of = |bar_color, dot_color, opacity_percent| {
+		let bars = Bars { color: bar_color, opacity_percent, ..Bars::default() };
+		let dot = Dot { color: dot_color, opacity_percent, ..Dot::default() };
+		render_thumbnail(&Crosshair { bars, dot, ..Crosshair::default() }, 60, 1.0)
 	};
-	assert_eq!(
-		render_silhouette(&crosshair, Color::WHITE, 60, 1.0),
-		render_crosshair(&expected, 1.0)
-	);
+	let (green, pink) = (Color::new(0x00, 0xFF, 0x7F), Color::new(0xA3, 0x53, 0x77));
+	let bars = Bars { color: green, outline: without_outline(), ..Bars::default() };
+	let dot = Dot { color: pink, outline: without_outline(), ..Dot::default() };
+	let expected =
+		render_crosshair(&Crosshair { bars, dot, ..Crosshair::default() }, 1.0);
+	assert_eq!(thumbnail_of(green, pink, 20), expected);
 }
 
 #[test]
-fn a_silhouette_shrinks_a_large_crosshair_with_sharp_edges() {
+fn a_thumbnail_lightens_only_a_color_that_is_too_dark() {
+	let color_of = |color| {
+		let dot = Dot { size_px: 8, shape: Shape::Sharp, color, ..Dot::default() };
+		let image = render_thumbnail(&only_dot(dot), 60, 1.0);
+		image.pixels[image.pixels.len() / 2 + image.side_length / 2] & 0x00FF_FFFF
+	};
+	assert_eq!(color_of(Color::BLACK), 0x006C_6C6C);
+	assert_eq!(color_of(Color::new(0xFF, 0x00, 0x00)), 0x00FF_0000);
+	let blue = color_of(Color::new(0x00, 0x00, 0xFF));
+	assert!(blue & 0xFF == 0xFF && blue > 0xFF, "{blue:06X}");
+}
+
+#[test]
+fn a_thumbnail_shrinks_a_large_crosshair_with_sharp_edges() {
 	let bars = Bars {
 		length_px: 50,
 		gap_px: 50,
@@ -182,7 +193,7 @@ fn a_silhouette_shrinks_a_large_crosshair_with_sharp_edges() {
 		shape: Shape::Sharp,
 		..Bars::default()
 	};
-	let image = render_silhouette(&only_bars(bars), Color::WHITE, 40, 1.0);
+	let image = render_thumbnail(&only_bars(bars), 40, 1.0);
 	assert!(image.side_length <= 40, "{}", image.side_length);
 	assert!(count(&image, WHITE_PIXEL) > 0);
 	assert_eq!(count(&image, WHITE_PIXEL) + count(&image, 0), image.pixels.len());

@@ -11,6 +11,8 @@ const SAMPLES_PER_PIXEL: usize = SAMPLES_PER_AXIS * SAMPLES_PER_AXIS;
 /// No point of a pixel is farther from its center: half of the square root of 2.
 const PIXEL_RADIUS: f32 = FRAC_1_SQRT_2;
 
+/// Gives a part a contrast of 3:1 on the rows of a list.
+const MIN_THUMBNAIL_LUMINANCE: f32 = 0.15;
 /// The rounding of the lengths can keep the first smaller crosshair too large.
 const MAX_REDUCTIONS: usize = 8;
 
@@ -58,30 +60,73 @@ impl CrosshairImage {
 	}
 }
 
-/// The shape of the crosshair for a list, in one color and without its outlines. Its
-/// lengths shrink together until it fits, so that its edges stay sharp.
-pub fn render_silhouette(
+/// A small picture of the crosshair for a list on a dark background. Each part has its
+/// own color, without its outline and at full opacity. Its lengths shrink together until
+/// it fits, so that its edges stay sharp.
+pub fn render_thumbnail(
 	crosshair: &Crosshair,
-	color: Color,
 	max_side_length: usize,
 	scale_factor: f32,
 ) -> CrosshairImage {
 	let outline = Outline { is_shown: false, ..Outline::default() };
-	let silhouette = Crosshair {
-		bars: Bars { color, opacity_percent: 100, outline, ..crosshair.bars },
-		dot: Dot { color, opacity_percent: 100, outline, ..crosshair.dot },
+	let Crosshair { bars, dot, .. } = *crosshair;
+	let thumbnail = Crosshair {
+		bars: Bars {
+			color: visible_on_dark(bars.color),
+			opacity_percent: 100,
+			outline,
+			..bars
+		},
+		dot: Dot {
+			color: visible_on_dark(dot.color),
+			opacity_percent: 100,
+			outline,
+			..dot
+		},
 		..*crosshair
 	};
 	let mut scale_factor = scale_factor;
-	let mut image = render_crosshair(&silhouette, scale_factor);
+	let mut image = render_crosshair(&thumbnail, scale_factor);
 	for _ in 0..MAX_REDUCTIONS {
 		if image.side_length <= max_side_length {
 			break;
 		}
 		scale_factor *= max_side_length as f32 / image.side_length as f32;
-		image = render_crosshair(&silhouette, scale_factor);
+		image = render_crosshair(&thumbnail, scale_factor);
 	}
 	image
+}
+
+/// Mixes a color that is too dark with white, as little as possible.
+fn visible_on_dark(color: Color) -> Color {
+	let linear = [color.red, color.green, color.blue].map(|channel| {
+		let channel = f32::from(channel) / 255.0;
+		if channel <= 0.04045 {
+			channel / 12.92
+		} else {
+			((channel + 0.055) / 1.055).powf(2.4)
+		}
+	});
+	let luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+	if luminance >= MIN_THUMBNAIL_LUMINANCE {
+		return color;
+	}
+	let white = (MIN_THUMBNAIL_LUMINANCE - luminance) / (1.0 - luminance);
+	#[expect(
+		clippy::cast_possible_truncation,
+		clippy::cast_sign_loss,
+		reason = "A channel is from 0 to 255."
+	)]
+	let [red, green, blue] = linear.map(|channel| {
+		let channel = channel + white * (1.0 - channel);
+		let channel = if channel <= 0.003_130_8 {
+			channel * 12.92
+		} else {
+			1.055 * channel.powf(1.0 / 2.4) - 0.055
+		};
+		(channel * 255.0).round() as u8
+	});
+	Color::new(red, green, blue)
 }
 
 #[expect(

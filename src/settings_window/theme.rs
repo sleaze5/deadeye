@@ -1,4 +1,3 @@
-use deadeye::crosshair::Color;
 use gpui::{FontWeight, Pixels, Rems, Rgba, px, rgb, rgba};
 
 /// The text size of Windows changes the rem, and every length in rems follows it.
@@ -170,11 +169,6 @@ pub fn text_muted() -> Rgba {
 /// A unit and a detail. Has a contrast of 4.5:1 on the fill of a field.
 pub fn text_low() -> Rgba {
 	rgb(0x90_90_90)
-}
-
-/// The picture of a profile that is not selected.
-pub const fn silhouette_muted() -> Color {
-	Color::new(0xa6, 0xa6, 0xa6)
 }
 
 pub fn accent() -> Rgba {

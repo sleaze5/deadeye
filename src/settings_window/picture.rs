@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use deadeye::crosshair::{Color, Crosshair, Offset};
+use deadeye::crosshair::{Crosshair, Offset};
 use deadeye::profiles::Profile;
-use deadeye::render::{CrosshairImage, render_crosshair, render_silhouette};
+use deadeye::render::{CrosshairImage, render_crosshair, render_thumbnail};
 use gpui::{Img, Pixels, RenderImage, Window, img, prelude::*, px};
 use image::{Frame, ImageBuffer, Rgba};
 
@@ -127,21 +127,19 @@ fn fitting_zoom(side_length: usize, available: f32) -> usize {
 
 /// The small crosshairs of the profile list.
 #[derive(Default)]
-pub struct Silhouettes(HashMap<String, (SilhouetteSource, Picture)>);
+pub struct Thumbnails(HashMap<String, (ThumbnailSource, Picture)>);
 
 #[derive(Clone, Copy, PartialEq)]
-struct SilhouetteSource {
+struct ThumbnailSource {
 	crosshair: Crosshair,
-	color: Color,
 	window_scale: f32,
 	max_side_length: usize,
 }
 
-impl Silhouettes {
+impl Thumbnails {
 	pub fn show(
 		&mut self,
 		profile: &Profile,
-		color: Color,
 		max_size: Pixels,
 		window: &mut Window,
 	) -> Img {
@@ -152,17 +150,15 @@ impl Silhouettes {
 			reason = "The size of a row is positive and small."
 		)]
 		let max_side_length = (f32::from(max_size) * window_scale) as usize;
-		let source = SilhouetteSource {
+		let source = ThumbnailSource {
 			crosshair: Crosshair { offset: Offset::default(), ..profile.crosshair },
-			color,
 			window_scale,
 			max_side_length,
 		};
 		if self.0.get(&profile.name).is_none_or(|(shown, _)| *shown != source) {
 			let text_scale = window.rem_size() / px(theme::BASE_TEXT_SIZE);
-			let image = render_silhouette(
+			let image = render_thumbnail(
 				&source.crosshair,
-				color,
 				max_side_length,
 				window_scale * text_scale,
 			);
