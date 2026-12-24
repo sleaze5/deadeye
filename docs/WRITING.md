@@ -167,6 +167,7 @@ Each entry gives a term and its meaning. The words after "Not:" must not name th
 - outline: The border around the bars or the dot. Not: border, stroke, shadow.
 - opacity: How much a part covers what is behind it, from 0% to 100%. Not: transparency, alpha (in UI text).
 - side: Top, Bottom, Left, or Right, where the crosshair can have a bar. Not: arm, direction.
+- direction: Straight or Angled bars. Angled bars are turned by 45° to the right around the center, and code still names them by their straight side: the top bar points to the top right. Not: rotation, orientation, diagonal.
 - shape: Rounded or Sharp corners. The label in the settings window is "Corners". Not: style, corner radius (in UI text).
 - offset: The distance of the crosshair from the center of the monitor, horizontal (X) and vertical (Y). Not: nudge.
 - position: The monitor of the crosshair, its offset, and whether it follows the scaling. Not: placement, location.

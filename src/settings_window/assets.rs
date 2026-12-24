@@ -28,6 +28,10 @@ macro_rules! icons {
 
 icons! {
 	Add = "plus.svg",
+	Bar = "bar.svg",
+	BarAngled = "bar-angled.svg",
+	Bars = "bars.svg",
+	BarsAngled = "bars-angled.svg",
 	ChevronDown = "chevron-down.svg",
 	Close = "x.svg",
 	Maximize = "square.svg",

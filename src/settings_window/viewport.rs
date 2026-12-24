@@ -4,9 +4,9 @@ use std::rc::Rc;
 use deadeye::messages::Action;
 use deadeye::settings::PreviewBackground;
 use gpui::{
-	App, Bounds, Context, ContentMask, Corners, Div, Hsla, Pixels, Point, Rgba, Role,
-	SharedString, Size, Stateful, TextAlign, TextRun, Window, canvas, div, fill, point,
-	prelude::*, px, size,
+	App, Bounds, Context, ContentMask, Corners, Div, Hsla, PathBuilder, Pixels, Point,
+	Rgba, Role, ShapedLine, SharedString, Size, Stateful, TextAlign, TextRun, Window,
+	canvas, div, fill, point, prelude::*, px, size,
 };
 
 use super::assets::Icon;
@@ -364,44 +364,22 @@ impl Scene {
 			self.center
 				+ position.map(|distance| self.pixel_width * (distance + middle))
 		};
-		let (first, second) = (place(measurement.start), place(measurement.end));
-		let start = point(first.x.min(second.x), first.y.min(second.y));
-		let end = point(first.x.max(second.x), first.y.max(second.y));
-		let is_horizontal = start.y == end.y;
-		let line = if is_horizontal {
-			size(end.x - start.x, LINE_WIDTH)
-		} else {
-			size(LINE_WIDTH, end.y - start.y)
-		};
-		window.paint_quad(fill(Bounds { origin: start, size: line }, color));
+		let (start, end) = (place(measurement.start), place(measurement.end));
+		let away = |distance: Pixels| measurement.away.map(|share| distance * share);
+		paint_line(start, end, color, window);
 		for corner in [start, end] {
-			let end_length = MEASUREMENT_END * 2.0 + LINE_WIDTH;
-			let (offset, end_size) = if is_horizontal {
-				(point(px(0.0), -MEASUREMENT_END), size(LINE_WIDTH, end_length))
-			} else {
-				(point(-MEASUREMENT_END, px(0.0)), size(end_length, LINE_WIDTH))
-			};
-			let origin = corner + offset;
-			window.paint_quad(fill(Bounds { origin, size: end_size }, color));
+			let end_mark = away(MEASUREMENT_END);
+			paint_line(corner - end_mark, corner + end_mark, color, window);
 		}
 		let font_size = theme::TEXT_BODY.to_pixels(window.rem_size());
-		let line_height = font_size * theme::LINE_HEIGHT;
-		let (origin, align) = if is_horizontal {
-			let middle = start.x + (end.x - start.x) / 2.0;
-			(point(middle, start.y + MEASUREMENT_END * 1.5), TextAlign::Center)
-		} else {
-			let middle = start.y + (end.y - start.y) / 2.0;
-			let left = start.x + MEASUREMENT_END * 2.0;
-			(point(left, middle - line_height / 2.0), TextAlign::Left)
-		};
 		let text = Label {
 			text: measurement.text.clone().into(),
 			font_size,
-			line_height,
+			line_height: font_size * theme::LINE_HEIGHT,
 			weight: theme::WEIGHT_STRONG,
 			color,
 		};
-		text.paint(origin, align, window, cx);
+		text.paint_beside(start + (end - start) * 0.5, measurement.away, window, cx);
 	}
 
 	fn paint_rulers(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
@@ -499,6 +477,29 @@ impl Scene {
 	}
 }
 
+/// Upright and level lines cover whole pixels, so that they stay sharp.
+fn paint_line(
+	start: Point<Pixels>,
+	end: Point<Pixels>,
+	color: Rgba,
+	window: &mut Window,
+) {
+	if start.x == end.x || start.y == end.y {
+		let origin = point(start.x.min(end.x), start.y.min(end.y));
+		let corner = point(start.x.max(end.x), start.y.max(end.y));
+		let line = Bounds::from_corners(origin, corner + point(LINE_WIDTH, LINE_WIDTH));
+		window.paint_quad(fill(line, color));
+		return;
+	}
+	let mut path = PathBuilder::stroke(LINE_WIDTH);
+	path.move_to(start);
+	path.line_to(end);
+	// A line that cannot be drawn is missing, and nothing else depends on it.
+	if let Ok(path) = path.build() {
+		window.paint_path(path, color);
+	}
+}
+
 struct Label {
 	text: SharedString,
 	font_size: Pixels,
@@ -516,6 +517,32 @@ impl Label {
 		window: &mut Window,
 		cx: &mut App,
 	) {
+		let line = self.shape(window);
+		let shift = match align {
+			TextAlign::Left => px(0.0),
+			TextAlign::Center => line.width() / 2.0,
+			TextAlign::Right => line.width(),
+		};
+		self.paint_line(&line, point(origin.x - shift, origin.y), window, cx);
+	}
+
+	/// Paints the text next to a measurement through `middle`, on the side of `away`.
+	fn paint_beside(
+		&self,
+		middle: Point<Pixels>,
+		away: Point<f32>,
+		window: &mut Window,
+		cx: &mut App,
+	) {
+		let line = self.shape(window);
+		let half = point(line.width() / 2.0, self.line_height / 2.0);
+		let reach = half.x * away.x.abs() + half.y * away.y.abs();
+		let distance = MEASUREMENT_END * 1.5 + reach;
+		let center = middle + away.map(|share| distance * share);
+		self.paint_line(&line, center - half, window, cx);
+	}
+
+	fn shape(&self, window: &Window) -> ShapedLine {
 		let mut font = window.text_style().font();
 		font.weight = self.weight;
 		let run = TextRun {
@@ -526,18 +553,16 @@ impl Label {
 			underline: None,
 			strikethrough: None,
 		};
-		let line = window.text_system().shape_line(
-			self.text.clone(),
-			self.font_size,
-			&[run],
-			None,
-		);
-		let shift = match align {
-			TextAlign::Left => px(0.0),
-			TextAlign::Center => line.width() / 2.0,
-			TextAlign::Right => line.width(),
-		};
-		let origin = point(origin.x - shift, origin.y);
+		window.text_system().shape_line(self.text.clone(), self.font_size, &[run], None)
+	}
+
+	fn paint_line(
+		&self,
+		line: &ShapedLine,
+		origin: Point<Pixels>,
+		window: &mut Window,
+		cx: &mut App,
+	) {
 		// A number that cannot be drawn is missing, and nothing else depends on it.
 		let _ = line.paint(origin, self.line_height, TextAlign::Left, None, window, cx);
 	}

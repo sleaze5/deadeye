@@ -22,7 +22,7 @@ pub use select::{
 	MenuPlacement, MenuSetup, OpenMenu, SelectEvent, SelectOption, select_field,
 	selection_bar, with_menu,
 };
-pub use text::{Tone, heading, icon, muted_text, notice, swatch, toned_text};
+pub use text::{Tone, heading, icon, muted_text, notice, subheading, swatch, toned_text};
 pub use tooltip::text_tooltip;
 
 const POINTER_LAYER_PRIORITY: usize = 1;

@@ -43,7 +43,7 @@ use assets::{Assets, MEDIUM_FONT};
 use color_picker::ColorPicker;
 use connection::Connection;
 use controls::{MenuSetup, OpenMenu, SelectEvent, scroll_indicator, with_menu};
-use fields::{NumberField, OutlineScope};
+use fields::NumberField;
 use keyboard::{Control, KeyboardNavigation};
 use picture::{Preview, Silhouettes};
 use profile_forms::ProfileForm;
@@ -144,7 +144,6 @@ pub struct SettingsWindow {
 	property_scroll: ScrollHandle,
 	profile_scroll: ScrollHandle,
 	track_bounds: HashMap<ElementId, Rc<Cell<Bounds<Pixels>>>>,
-	outline_scope: OutlineScope,
 	/// The number that the user changes, which the viewport measures.
 	active_number: Option<NumberField>,
 	number_drag: Option<NumberDrag>,
@@ -188,7 +187,6 @@ impl SettingsWindow {
 			property_scroll,
 			profile_scroll,
 			track_bounds: HashMap::new(),
-			outline_scope: OutlineScope::Both,
 			active_number: None,
 			number_drag: None,
 			value_edit: None,
@@ -291,7 +289,6 @@ impl SettingsWindow {
 		}
 		if !is_same_profile {
 			self.history = History::default();
-			self.outline_scope = OutlineScope::Both;
 			self.active_number = None;
 			self.number_drag = None;
 			self.value_edit = None;

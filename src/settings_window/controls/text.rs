@@ -44,13 +44,16 @@ pub enum Tone {
 }
 
 pub fn heading(text: &'static str) -> Stateful<Div> {
-	div()
-		.id(text)
-		.role(Role::Heading)
-		.aria_label(text)
-		.aria_level(2)
-		.font_weight(theme::WEIGHT_STRONG)
-		.child(text)
+	heading_of_level(text, 2).font_weight(theme::WEIGHT_STRONG)
+}
+
+/// The title of a group inside a section.
+pub fn subheading(text: &'static str) -> Stateful<Div> {
+	heading_of_level(text, 3)
+}
+
+fn heading_of_level(text: &'static str, level: usize) -> Stateful<Div> {
+	div().id(text).role(Role::Heading).aria_label(text).aria_level(level).child(text)
 }
 
 /// A state that the user should know or act on.
