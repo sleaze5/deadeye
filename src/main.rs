@@ -1,45 +1,20 @@
-#![windows_subsystem = "windows"]
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod config;
-mod overlay;
-mod profiles;
-mod render;
-mod settings;
-mod tray;
-mod win;
+mod main_process;
+mod platform;
+mod settings_window;
 
-use std::{mem, ptr};
+use std::process::ExitCode;
 
-use windows_sys::Win32::UI::Controls::*;
-use windows_sys::Win32::UI::WindowsAndMessaging::*;
+/// The main process starts itself with this argument to open the settings window.
+const SETTINGS_ARGUMENT: &str = "--settings";
 
-fn main() {
-	let common_control_classes = INITCOMMONCONTROLSEX {
-		dwSize: mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
-		dwICC: ICC_BAR_CLASSES | ICC_UPDOWN_CLASS,
-	};
-	unsafe {
-		InitCommonControlsEx(&common_control_classes);
-	}
-
-	profiles::load_from_disk();
-	overlay::create(profiles::saved_crosshair());
-	tray::create();
-	run_message_loop();
-}
-
-fn run_message_loop() {
-	unsafe {
-		let mut message: MSG = mem::zeroed();
-		while GetMessageW(&mut message, ptr::null_mut(), 0, 0) > 0 {
-			let settings_dialog = settings::dialog_window();
-			if !settings_dialog.is_null()
-				&& IsDialogMessageW(settings_dialog, &message) != 0
-			{
-				continue;
-			}
-			TranslateMessage(&message);
-			DispatchMessageW(&message);
-		}
+fn main() -> ExitCode {
+	deadeye::logging::log_panics();
+	if std::env::args().nth(1).as_deref() == Some(SETTINGS_ARGUMENT) {
+		settings_window::run()
+	} else {
+		main_process::run();
+		ExitCode::SUCCESS
 	}
 }
