@@ -104,10 +104,15 @@ impl ProfileLibrary {
 		Ok(())
 	}
 
-	pub fn load_all(&self) -> Vec<Profile> {
+	/// Changes no file, so an unreadable profile only looks like the default.
+	pub fn read_all(&self) -> Vec<Profile> {
 		self.names()
 			.into_iter()
-			.map(|name| Profile { crosshair: self.load(&name), name })
+			.map(|name| {
+				let crosshair: Option<Crosshair> =
+					self.file(&name).ok().and_then(|file| file.read());
+				Profile { crosshair: crosshair.unwrap_or_default().clamped(), name }
+			})
 			.collect()
 	}
 

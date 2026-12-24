@@ -1,5 +1,5 @@
 mod buttons;
-mod panel;
+mod layout;
 mod select;
 mod slider;
 mod text;
@@ -12,11 +12,14 @@ use gpui::{
 
 use super::theme;
 
-pub use buttons::{button, disabled_button, icon_button, segmented, switch, toggle_button};
-pub use panel::{Panel, card, card_header, card_title, profile_bar, row};
-pub use select::{OpenMenu, SelectEvent, SelectOption, SelectSetup, select};
+pub use buttons::{
+	button, choice, disabled_icon_button, icon_button, primary_button, segmented,
+	switch,
+};
+pub use layout::{card, row, wide_row};
+pub use select::{OpenMenu, SelectEvent, SelectOption, SelectSetup, menu_button, select};
 pub use slider::{PointerArea, SliderSetup, pointer_area, slider};
-pub use text::{Tone, badge, icon, muted_text, notice, toned_text};
+pub use text::{Tone, heading, icon, muted_text, notice, title, toned_text};
 pub use tooltip::text_tooltip;
 
 const POINTER_LAYER_PRIORITY: usize = 1;
@@ -42,7 +45,10 @@ pub fn scroll_indicator(scroll: ScrollHandle) -> impl IntoElement {
 				),
 				size: size(theme::SCROLL_INDICATOR_WIDTH, thumb_height),
 			};
-			window.paint_quad(fill(thumb, theme::control_border()));
+			window.paint_quad(
+				fill(thumb, theme::control_hover())
+					.corner_radii(theme::SCROLL_INDICATOR_WIDTH / 2.0),
+			);
 		},
 	)
 	.absolute()

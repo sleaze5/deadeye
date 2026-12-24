@@ -4,15 +4,17 @@ use std::rc::Rc;
 use gpui::{
 	AccessibleAction, AnyElement, Bounds, Context, Div, ElementId, Entity,
 	KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-	MouseUpEvent, Pixels, Point, Role, SharedString, Stateful, Window, canvas, div,
-	point, prelude::*, px, relative,
+	MouseUpEvent, Pixels, Point, Rems, Role, SharedString, Stateful, Window, canvas,
+	div, point, prelude::*, px, relative,
 };
 
 use super::{float_over_window, pointer_layer};
-use crate::settings_window::keyboard::Control;
+use crate::settings_window::keyboard::{Control, focus_ring};
 use crate::settings_window::theme;
 
 const PAGE_SHARE: i32 = 10;
+/// The thumb stays inside the track, so its center keeps this distance from the ends.
+const THUMB_INSET: Rems = Rems(theme::SLIDER_THUMB_SIZE.0 / 2.0);
 
 pub struct SliderSetup {
 	pub id: ElementId,
@@ -71,8 +73,11 @@ pub fn slider<V: 'static>(
 	let decrement = step(AccessibleAction::Decrement, -1);
 	let on_key_down = Rc::clone(&on_change);
 	let on_key_up = Rc::clone(&on_change);
-	let area =
-		PointerArea { bounds: setup.track_bounds, is_dragging: setup.is_dragging };
+	let area = PointerArea {
+		bounds: setup.track_bounds,
+		inset: THUMB_INSET,
+		is_dragging: setup.is_dragging,
+	};
 	let on_drag =
 		move |view: &mut V, position: Point<f32>, is_final, cx: &mut Context<V>| {
 			#[expect(
@@ -89,12 +94,12 @@ pub fn slider<V: 'static>(
 			.aria_min_numeric_value(f64::from(minimum))
 			.aria_max_numeric_value(f64::from(maximum))
 			.aria_numeric_value_step(1.0)
-			.flex_1()
-			.h(theme::SEGMENT_HEIGHT)
+			.w_full()
+			.h(theme::SLIDER_HEIGHT)
 			.flex()
 			.items_center()
 			.cursor_pointer()
-			.child(slider_track(fraction).w_full())
+			.child(slider_track(fraction))
 			.on_key_down(cx.listener(move |view, event: &KeyDownEvent, _, cx| {
 				if let Some(changed) = value_after(event.keystroke.key.as_str()) {
 					cx.stop_propagation();
@@ -107,12 +112,18 @@ pub fn slider<V: 'static>(
 				}
 			}))
 	})
-	.focus_part(move |is_focused| slider_thumb(fraction, is_focused));
-	div().flex().flex_1().min_w_0().child(track).children(capture)
+	.focus_part({
+		let thumb_radius = theme::SLIDER_THUMB_SIZE * 0.5;
+		let ring = focus_ring(thumb_radius.into(), window);
+		move |is_focused| slider_thumb(fraction, is_focused.then_some(ring))
+	});
+	div().child(track).children(capture)
 }
 
 pub struct PointerArea {
 	pub bounds: Rc<Cell<Bounds<Pixels>>>,
+	/// The space at the left and right that is past the ends of the values.
+	pub inset: Rems,
 	pub is_dragging: bool,
 }
 
@@ -142,13 +153,15 @@ pub fn pointer_area<V: 'static>(
 				cx,
 			);
 		});
+	let inset = area.inset;
 	let decorate = move |element: Stateful<Div>| {
 		element.on_mouse_down(MouseButton::Left, press_listener).child(
 			canvas(move |bounds, _, _| bounds_for_layout.set(bounds), |_, (), _, _| {})
 				.absolute()
 				.top_0()
-				.left_0()
-				.size_full(),
+				.bottom_0()
+				.left(inset)
+				.right(inset),
 		)
 	};
 	let capture = area.is_dragging.then(|| {
@@ -181,29 +194,45 @@ pub fn pointer_area<V: 'static>(
 }
 
 fn slider_track(fraction: f32) -> Div {
+	let radius = theme::SLIDER_TRACK_HEIGHT * 0.5;
 	div()
+		.relative()
+		.w_full()
 		.h(theme::SLIDER_TRACK_HEIGHT)
-		.rounded(theme::RADIUS)
-		.bg(theme::control_border())
+		.px(THUMB_INSET)
+		.rounded(radius)
+		.bg(theme::control())
 		.child(
-			div()
-				.h_full()
-				.w(relative(fraction))
-				.rounded(theme::RADIUS)
-				.bg(theme::accent()),
+			div().relative().size_full().child(
+				div()
+					.absolute()
+					.top_0()
+					.bottom_0()
+					.left(-THUMB_INSET)
+					.right(relative(1.0 - fraction))
+					.rounded(radius)
+					.bg(theme::accent()),
+			),
 		)
 }
 
-fn slider_thumb(fraction: f32, is_focused: bool) -> Div {
-	div()
+fn slider_thumb(fraction: f32, focus_ring: Option<Div>) -> Div {
+	let thumb = div()
 		.absolute()
 		.left(relative(fraction))
-		.ml(-theme::SLIDER_THUMB_WIDTH / 2.0)
-		.w(theme::SLIDER_THUMB_WIDTH)
-		.h(theme::SLIDER_THUMB_HEIGHT)
-		.rounded(theme::RADIUS)
-		.bg(if is_focused { theme::accent() } else { theme::text() })
-		.when(is_focused, |thumb| thumb.border_1().border_color(theme::focus_border()))
+		.ml(-THUMB_INSET)
+		.size(theme::SLIDER_THUMB_SIZE)
+		.rounded(THUMB_INSET)
+		.bg(theme::thumb())
+		.shadow_md()
+		.children(focus_ring);
+	div()
+		.absolute()
+		.top_0()
+		.bottom_0()
+		.left(THUMB_INSET)
+		.right(THUMB_INSET)
+		.child(thumb)
 }
 
 fn position_in(position: Point<Pixels>, bounds: Bounds<Pixels>) -> Point<f32> {

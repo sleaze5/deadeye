@@ -79,6 +79,10 @@ fn select(controller: &mut Controller<FakeSystem>, name: &str) {
 	controller.apply(Action::SelectProfile { name: name.to_owned() });
 }
 
+fn profile_names(controller: &Controller<FakeSystem>) -> Vec<&str> {
+	controller.profiles().iter().map(|profile| profile.name.as_str()).collect()
+}
+
 #[test]
 fn an_edit_shows_at_once_and_survives_a_restart() {
 	let directory = TemporaryDirectory::new();
@@ -134,7 +138,7 @@ fn a_rename_keeps_the_crosshair() {
 	controller.apply(Action::CreateProfile);
 	edit(&mut controller, crosshair_with_gap(20));
 	controller.apply(Action::RenameProfile { name: "Sniper".to_owned() });
-	assert_eq!(controller.profile_names(), ["Default", "Sniper"]);
+	assert_eq!(profile_names(&controller), ["Default", "Sniper"]);
 	assert_eq!(controller.settings().profile_name, "Sniper");
 	assert_eq!(controller.system().displayed, crosshair_with_gap(20));
 }
@@ -155,7 +159,7 @@ fn a_deleted_profile_gives_way_to_the_default() {
 	controller.apply(Action::CreateProfile);
 	edit(&mut controller, crosshair_with_gap(20));
 	controller.apply(Action::DeleteProfile);
-	assert_eq!(controller.profile_names(), ["Default"]);
+	assert_eq!(profile_names(&controller), ["Default"]);
 	assert_eq!(controller.system().displayed, Crosshair::default());
 }
 
@@ -224,7 +228,7 @@ fn the_config_of_version_1_0_0_moves_to_the_new_files() {
 	fs::write(&path, old_config).unwrap();
 
 	let mut controller = start(directory.path());
-	assert_eq!(controller.profile_names(), ["Default", "Sniper"]);
+	assert_eq!(profile_names(&controller), ["Default", "Sniper"]);
 	assert_eq!(controller.settings().profile_name, "Sniper");
 	assert!(!controller.settings().follows_windows_scaling);
 	let Crosshair { bars, dot, .. } = controller.system().displayed;
@@ -277,4 +281,23 @@ fn a_profile_that_could_not_be_saved_is_still_reported_after_a_switch() {
 			"Could not save New profile. Check the free space of the disk, then change the profile again."
 		)
 	);
+}
+
+#[test]
+fn the_profiles_have_the_newest_edit() {
+	let directory = TemporaryDirectory::new();
+	let mut controller = start(directory.path());
+	edit(&mut controller, crosshair_with_gap(20));
+	assert_eq!(controller.profiles()[0].crosshair, crosshair_with_gap(20));
+}
+
+#[test]
+fn a_start_leaves_the_files_of_other_profiles_alone() {
+	let directory = TemporaryDirectory::new();
+	let file = directory.path().join("profiles/Broken.json");
+	fs::create_dir(directory.path().join("profiles")).unwrap();
+	fs::write(&file, "{").unwrap();
+	let controller = start(directory.path());
+	assert_eq!(profile_names(&controller), ["Broken", "Default"]);
+	assert!(file.exists());
 }

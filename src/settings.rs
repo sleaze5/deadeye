@@ -44,6 +44,9 @@ pub enum PreviewBackground {
 	#[default]
 	Dark,
 	Light,
+	Sky,
+	Sand,
+	Grass,
 }
 
 impl Default for Settings {

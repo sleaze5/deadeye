@@ -1,19 +1,21 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use deadeye::crosshair::Crosshair;
 use deadeye::messages::{Action, ExportScope, ImportSource, Reply};
 use deadeye::profiles::{ImportReport, is_default};
 use gpui::{
-	AnyElement, ClipboardItem, Context, Div, Entity, PathPromptOptions, Subscription,
-	Window, div, prelude::*,
+	ClipboardItem, Context, Div, Entity, PathPromptOptions, Subscription, Window, div,
+	prelude::*,
 };
 
 use super::controls::{
-	Panel, SelectOption, SelectSetup, Tone, button, card_title, disabled_button,
-	muted_text, profile_bar, segmented, select, toned_text,
+	SelectOption, SelectSetup, Tone, button, card, menu_button, muted_text,
+	primary_button, segmented, text_tooltip, title, toned_text,
 };
+use super::keyboard::Control;
 use super::text_field::{TextField, TextFieldEvent};
-use super::{SelectId, SettingsWindow, icons, theme};
+use super::{SelectId, SettingsWindow};
 
 const EXPORT_SCOPES: [ExportScope; 2] = [ExportScope::Current, ExportScope::All];
 const EXPORT_SCOPE_LABELS: [&str; 2] = ["This profile", "All profiles"];
@@ -46,131 +48,125 @@ pub(super) struct ProfileForm {
 	export_target: Option<ExportTarget>,
 }
 
+/// The actions in the menu of the profile.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProfileCommand {
+	Rename,
+	Duplicate,
+	Import,
+	Export,
+	Reset,
+	Delete,
+}
+
+impl ProfileCommand {
+	const ALL: [Self; 6] = [
+		Self::Rename,
+		Self::Duplicate,
+		Self::Import,
+		Self::Export,
+		Self::Reset,
+		Self::Delete,
+	];
+
+	fn label(self) -> &'static str {
+		match self {
+			Self::Rename => "Rename profile",
+			Self::Duplicate => "Duplicate profile",
+			Self::Import => "Import profiles",
+			Self::Export => "Export profiles",
+			Self::Reset => "Reset crosshair",
+			Self::Delete => "Delete profile",
+		}
+	}
+}
+
 impl SettingsWindow {
+	/// The name of the profile with its menu, and the form of a chosen action.
 	pub(super) fn render_profile(
 		&self,
 		window: &Window,
 		cx: &mut Context<Self>,
-	) -> Panel {
-		let form_button = |id: &'static str, label: &'static str, kind: FormKind| {
-			button(id, label).on_click(cx.listener(
-				move |settings_window, _, window, cx| {
-					settings_window.open_profile_form(kind, window, cx);
-				},
-			))
-		};
-		let is_default = is_default(self.profile_name());
-		let actions = div()
-			.flex()
-			.flex_wrap()
-			.items_center()
-			.gap_2()
-			.child(button("profile-create", "Create").on_click(cx.listener(
-				|settings_window, _, _, _| {
-					settings_window.send(Action::CreateProfile);
-				},
-			)))
-			.child(button("profile-duplicate", "Duplicate").on_click(cx.listener(
-				|settings_window, _, _, _| {
-					settings_window.send(Action::DuplicateProfile);
-				},
-			)))
-			.child(if is_default {
-				disabled_button(
-					"profile-rename-disabled",
-					"Rename",
-					"The default profile keeps its name",
-				)
-				.into_any_element()
-			} else {
-				form_button("profile-rename", "Rename", FormKind::Rename)
-					.into_any_element()
-			})
-			.child(if is_default {
-				disabled_button(
-					"profile-delete-disabled",
-					"Delete",
-					"The default profile cannot be deleted",
-				)
-				.into_any_element()
-			} else {
-				form_button("profile-delete", "Delete", FormKind::Delete)
-					.into_any_element()
-			})
-			.child(div().w_px().h_4().mx_1().bg(theme::control_border()))
-			.child(form_button("profile-import", "Import", FormKind::Import))
-			.child(form_button(
-				"profile-export",
-				"Export",
-				FormKind::Export(ExportScope::Current),
-			));
+	) -> Vec<Div> {
+		let name = self.profile_name().to_owned();
 		let header = div()
 			.flex()
-			.flex_wrap()
+			.flex_none()
 			.items_center()
-			.justify_between()
-			.gap_x_4()
-			.gap_y_2()
-			.min_h(theme::PANEL_HEADER_HEIGHT)
-			.py_1()
-			.child(
-				div()
-					.flex()
-					.items_center()
-					.gap_3()
-					.child(card_title(&self.icon_font, icons::PROFILE, "Profile"))
-					.child(
-						div()
-							.w(theme::PROFILE_WIDTH)
-							.child(self.render_profile_select(window, cx)),
-					),
-			)
-			.child(actions);
-		let panel = profile_bar(header);
-		match &self.profile_form {
-			Some(form) => panel.child(self.render_profile_form(form, cx)),
-			None => panel,
-		}
+			.gap_3()
+			.pb_1()
+			.child(title(name.clone()).tooltip(text_tooltip(name)))
+			.child(self.render_profile_menu(window, cx));
+		let form = self.profile_form.as_ref();
+		std::iter::once(header)
+			.chain(form.map(|form| self.render_profile_form(form, cx)))
+			.collect()
 	}
 
-	fn render_profile_select(
-		&self,
-		window: &Window,
-		cx: &mut Context<Self>,
-	) -> AnyElement {
-		let names = self.state.profile_names.clone();
-		let current = self.profile_name();
+	fn render_profile_menu(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+		let is_default = is_default(self.profile_name());
+		let is_reset = self.state.crosshair == Crosshair::default();
+		let options = ProfileCommand::ALL.map(|command| {
+			let detail = match command {
+				ProfileCommand::Rename | ProfileCommand::Delete if is_default => {
+					"Not for Default"
+				},
+				ProfileCommand::Reset if is_reset => "Already reset",
+				_ => "",
+			};
+			SelectOption {
+				label: command.label().into(),
+				detail: detail.into(),
+				is_disabled: !detail.is_empty(),
+			}
+		});
 		let setup = SelectSetup {
-			id: "profile-select".into(),
-			label: "Profile",
-			selected_label: current.to_owned().into(),
-			selected_index: names.iter().position(|name| name == current),
-			options: names
-				.iter()
-				.map(|name| SelectOption {
-					label: name.clone().into(),
-					..SelectOption::default()
-				})
-				.collect(),
-			open_menu: self.open_menu_of(SelectId::Profile),
-			icon_font: self.icon_font.clone(),
+			id: "profile-menu".into(),
+			label: "Profile actions",
+			selected_label: "".into(),
+			selected_index: None,
+			options: options.into(),
+			open_menu: self.open_menu_of(SelectId::ProfileMenu),
 		};
-		select(
+		menu_button(
 			setup,
-			move |settings_window: &mut Self, event, window, cx| {
+			|settings_window: &mut Self, event, window, cx| {
 				if let Some(index) = settings_window.follow_select_event(
-					SelectId::Profile,
+					SelectId::ProfileMenu,
 					event,
 					window,
 					cx,
 				) {
-					let name = names[index].clone();
-					settings_window.send(Action::SelectProfile { name });
+					let command = ProfileCommand::ALL[index];
+					settings_window.run_profile_command(command, window, cx);
 				}
 			},
 			window,
 			cx,
 		)
+	}
+
+	fn run_profile_command(
+		&mut self,
+		command: ProfileCommand,
+		window: &mut Window,
+		cx: &mut Context<Self>,
+	) {
+		let form = match command {
+			ProfileCommand::Rename => FormKind::Rename,
+			ProfileCommand::Import => FormKind::Import,
+			ProfileCommand::Export => FormKind::Export(ExportScope::Current),
+			ProfileCommand::Delete => FormKind::Delete,
+			ProfileCommand::Duplicate => {
+				self.send(Action::DuplicateProfile);
+				return;
+			},
+			ProfileCommand::Reset => {
+				self.edit_crosshair(Crosshair::default(), true, cx);
+				return;
+			},
+		};
+		self.open_profile_form(form, window, cx);
 	}
 
 	fn open_profile_form(
@@ -272,75 +268,62 @@ impl SettingsWindow {
 
 	fn render_profile_form(&self, form: &ProfileForm, cx: &mut Context<Self>) -> Div {
 		let content = match form.kind {
-			FormKind::Export(scope) => self.render_export_form(scope, cx),
+			FormKind::Export(scope) => Self::render_export_form(scope, cx),
 			FormKind::Import => render_import_form(cx),
 			FormKind::Rename => {
 				let input = form.name.as_ref().map(|(field, _)| field.clone());
-				form_row()
-					.children(
-						input.map(|input| div().w(theme::PROFILE_WIDTH).child(input)),
-					)
-					.child(submit_button("Rename profile", cx))
-					.child(cancel_button(cx))
+				card().children(input).child(form_buttons([
+					submit_button("Rename profile", cx),
+					dismiss_button("Cancel", cx),
+				]))
 			},
-			FormKind::Delete => form_row()
-				.child(submit_button("Delete profile", cx))
-				.child(cancel_button(cx))
-				.child(muted_text(format!(
-					"Deletes {}. You cannot undo it.",
-					self.profile_name()
-				))),
+			FormKind::Delete => card()
+				.child(format!("Delete {}? You cannot undo it.", self.profile_name()))
+				.child(form_buttons([
+					submit_button("Delete profile", cx),
+					dismiss_button("Cancel", cx),
+				])),
 		};
-		div().flex().flex_col().gap_2().child(content).children(
+		content.children(
 			form.message
 				.as_ref()
 				.map(|message| toned_text(message.text.clone(), message.tone)),
 		)
 	}
 
-	fn render_export_form(&self, scope: ExportScope, cx: &mut Context<Self>) -> Div {
-		let explanation = match scope {
-			ExportScope::Current => format!(
-				"Saves {} as JSON, which this app imports on any computer.",
-				self.profile_name()
-			),
-			ExportScope::All => format!(
-				"Saves all {} profiles as one JSON file, such as for a backup.",
-				self.state.profile_names.len()
-			),
-		};
+	fn render_export_form(scope: ExportScope, cx: &mut Context<Self>) -> Div {
 		let selected = EXPORT_SCOPES
 			.iter()
 			.position(|option| *option == scope)
 			.unwrap_or_default();
-		form_row()
-			.child(segmented(
-				"export-scope",
-				"Profiles to export",
-				&EXPORT_SCOPE_LABELS,
-				selected,
-				|settings_window: &mut Self, index, cx| {
-					if let Some(form) = &mut settings_window.profile_form {
-						form.kind = FormKind::Export(EXPORT_SCOPES[index]);
-						form.message = None;
-					}
-					cx.notify();
-				},
-				cx,
-			))
-			.child(button("export-save", "Save as file").on_click(cx.listener(
-				move |settings_window, _, _, _| {
-					settings_window.request_export(scope, ExportTarget::File(scope));
-				},
-			)))
-			.child(button("export-copy", "Copy as JSON").on_click(cx.listener(
-				move |settings_window, _, _, _| {
-					settings_window
-						.request_export(scope, ExportTarget::Clipboard(scope));
-				},
-			)))
-			.child(cancel_button(cx))
-			.child(muted_text(explanation))
+		let scopes = segmented(
+			"export-scope",
+			"Profiles to export",
+			&EXPORT_SCOPE_LABELS,
+			selected,
+			|settings_window: &mut Self, index, cx| {
+				if let Some(form) = &mut settings_window.profile_form {
+					form.kind = FormKind::Export(EXPORT_SCOPES[index]);
+					form.message = None;
+				}
+				cx.notify();
+			},
+			cx,
+		);
+		let save = primary_button("export-save", "Save as file").on_click(cx.listener(
+			move |settings_window, _, _, _| {
+				settings_window.request_export(scope, ExportTarget::File(scope));
+			},
+		));
+		let copy = button("export-copy", "Copy").on_click(cx.listener(
+			move |settings_window, _, _, _| {
+				settings_window.request_export(scope, ExportTarget::Clipboard(scope));
+			},
+		));
+		card()
+			.child(scopes)
+			.child(muted_text("Import the file or the copied text on any computer."))
+			.child(form_buttons([save, copy, dismiss_button("Close", cx)]))
 	}
 
 	fn request_export(&mut self, scope: ExportScope, target: ExportTarget) {
@@ -395,8 +378,7 @@ impl SettingsWindow {
 			ExportScope::Current => self.profile_name(),
 			ExportScope::All => "all profiles",
 		};
-		let message =
-			format!("Copied {copied} as JSON. Paste it into a file or a message.");
+		let message = format!("Copied {copied}. Paste it into a file or a message.");
 		self.show_form_message(message, Tone::Good);
 	}
 
@@ -436,12 +418,17 @@ impl SettingsWindow {
 				self.submit(Action::ImportProfiles { sources });
 			},
 			None => self.show_form_message(
-				"The clipboard holds no text. Copy the JSON of an export first."
-					.to_owned(),
+				"The clipboard holds no text. Copy an export first.".to_owned(),
 				Tone::Warning,
 			),
 		}
 		cx.notify();
+	}
+
+	/// Another profile must not inherit a form that changes the old one.
+	pub(super) fn close_form_of_old_profile(&mut self) {
+		self.profile_form
+			.take_if(|form| matches!(form.kind, FormKind::Rename | FormKind::Delete));
 	}
 
 	fn show_form_message(&mut self, text: String, tone: Tone) {
@@ -452,37 +439,33 @@ impl SettingsWindow {
 }
 
 fn render_import_form(cx: &mut Context<SettingsWindow>) -> Div {
-	form_row()
-		.child(
-			button("import-open", "Open files")
-				.on_click(cx.listener(|_, _, _, cx| SettingsWindow::open_import_files(cx))),
-		)
-		.child(button("import-paste", "Paste JSON").on_click(cx.listener(
-			|settings_window, _, _, cx| settings_window.paste_import(cx),
-		)))
-		.child(cancel_button(cx))
+	let open = primary_button("import-open", "Open files")
+		.on_click(cx.listener(|_, _, _, cx| SettingsWindow::open_import_files(cx)));
+	let paste = button("import-paste", "Paste").on_click(
+		cx.listener(|settings_window, _, _, cx| settings_window.paste_import(cx)),
+	);
+	card()
 		.child(muted_text(
-			"Adds the profiles of an export. A taken name gets a number, and a profile with the same crosshair is skipped.",
+			"Adds exported profiles. If a name is taken, the new profile gets a number.",
 		))
+		.child(form_buttons([open, paste, dismiss_button("Close", cx)]))
 }
 
-fn form_row() -> Div {
-	div().flex().flex_wrap().items_center().gap_2()
+fn form_buttons<const COUNT: usize>(buttons: [Control; COUNT]) -> Div {
+	div().flex().flex_wrap().gap_2().children(buttons)
 }
 
-fn submit_button(
-	label: &'static str,
-	cx: &mut Context<SettingsWindow>,
-) -> impl IntoElement + use<> {
-	button("profile-submit", label).on_click(cx.listener(
+fn submit_button(label: &'static str, cx: &mut Context<SettingsWindow>) -> Control {
+	primary_button("profile-submit", label).on_click(cx.listener(
 		|settings_window, _, _, cx| {
 			settings_window.submit_profile_form(cx);
 		},
 	))
 }
 
-fn cancel_button(cx: &mut Context<SettingsWindow>) -> impl IntoElement + use<> {
-	button("profile-cancel", "Cancel").on_click(cx.listener(
+/// A form whose result stays visible says Close, because nothing is left to cancel.
+fn dismiss_button(label: &'static str, cx: &mut Context<SettingsWindow>) -> Control {
+	button("profile-dismiss", label).on_click(cx.listener(
 		|settings_window, _, _, cx| {
 			settings_window.profile_form = None;
 			cx.notify();

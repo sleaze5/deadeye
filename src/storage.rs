@@ -41,19 +41,28 @@ impl VersionedFile {
 		self.path("json").exists()
 	}
 
+	/// Keeps an unreadable file as a backup.
 	pub fn load<T: Serialize + DeserializeOwned + Default>(&self) -> T {
+		self.read().unwrap_or_else(|| {
+			// Without a backup, the next save replaces the unreadable file.
+			let _ = fs::rename(self.path("json"), self.path("json.bak"));
+			T::default()
+		})
+	}
+
+	/// Returns the default for a missing file, and `None` for an unreadable one.
+	pub fn read<T: Serialize + DeserializeOwned + Default>(&self) -> Option<T> {
 		let text = match fs::read_to_string(self.path("json")) {
 			Ok(text) => text,
 			Err(error) if error.kind() == io::ErrorKind::NotFound => {
-				return T::default();
+				return Some(T::default());
 			},
-			Err(_) => return self.recover_from_unreadable_file(),
+			Err(_) => return None,
 		};
 		let Ok(Value::Object(document)) = serde_json::from_str(&text) else {
-			return self.recover_from_unreadable_file();
+			return None;
 		};
-		migrate(document, self.version, self.migrations)
-			.unwrap_or_else(|_| self.recover_from_unreadable_file())
+		migrate(document, self.version, self.migrations).ok()
 	}
 
 	pub fn save<T: Serialize>(&self, contents: &T) -> io::Result<()> {
@@ -71,12 +80,6 @@ impl VersionedFile {
 
 	fn path(&self, extension: &str) -> PathBuf {
 		self.directory.join(format!("{}.{extension}", self.file_stem))
-	}
-
-	fn recover_from_unreadable_file<T: Default>(&self) -> T {
-		// Without a backup, the next save replaces the unreadable file.
-		let _ = fs::rename(self.path("json"), self.path("json.bak"));
-		T::default()
 	}
 }
 

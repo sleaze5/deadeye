@@ -4,7 +4,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::crosshair::Crosshair;
-use crate::profiles::ImportReport;
+use crate::profiles::{ImportReport, Profile};
 use crate::settings::{PreviewBackground, Settings, ShortcutAction};
 use crate::shortcut::Shortcut;
 
@@ -92,7 +92,7 @@ pub enum Notification {
 pub struct State {
 	pub last_request: u64,
 	pub settings: Settings,
-	pub profile_names: Vec<String>,
+	pub profiles: Vec<Profile>,
 	pub crosshair: Crosshair,
 	pub has_unsaved_changes: bool,
 	pub save_problem: Option<String>,

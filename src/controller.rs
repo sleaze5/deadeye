@@ -33,7 +33,7 @@ pub struct Controller<S> {
 	data_directory: PathBuf,
 	library: ProfileLibrary,
 	settings: Settings,
-	profile_names: Vec<String>,
+	profiles: Vec<Profile>,
 	crosshair: Crosshair,
 	has_unsaved_changes: bool,
 	save_problem: Option<String>,
@@ -52,7 +52,7 @@ impl<S: System> Controller<S> {
 			.unwrap_or_else(|| DEFAULT_PROFILE_NAME.to_owned());
 		let mut controller = Self {
 			crosshair: library.load(&settings.profile_name),
-			profile_names: library.names(),
+			profiles: library.read_all(),
 			data_directory,
 			library,
 			settings,
@@ -136,7 +136,7 @@ impl<S: System> Controller<S> {
 		State {
 			last_request,
 			settings: self.settings.clone(),
-			profile_names: self.profile_names.clone(),
+			profiles: self.profiles.clone(),
 			crosshair: self.crosshair,
 			has_unsaved_changes: self.has_unsaved_changes,
 			save_problem: self.save_problem.clone(),
@@ -162,8 +162,8 @@ impl<S: System> Controller<S> {
 		&self.settings
 	}
 
-	pub fn profile_names(&self) -> &[String] {
-		&self.profile_names
+	pub fn profiles(&self) -> &[Profile] {
+		&self.profiles
 	}
 
 	/// An edit waits for [`Self::save_changes`], so that a drag does not write a file
@@ -191,23 +191,23 @@ impl<S: System> Controller<S> {
 
 	pub fn select_next_profile(&mut self) {
 		let current = self
-			.profile_names
+			.profiles
 			.iter()
-			.position(|name| *name == self.settings.profile_name)
+			.position(|profile| profile.name == self.settings.profile_name)
 			.unwrap_or_default();
-		let next = (current + 1) % self.profile_names.len();
-		self.select_profile(&self.profile_names[next].clone());
+		let next = (current + 1) % self.profiles.len();
+		self.select_profile(&self.profiles[next].name.clone());
 	}
 
 	fn select_profile(&mut self, name: &str) {
 		let Some(name) = self.library.find(name) else {
-			self.profile_names = self.library.names();
+			self.profiles = self.library.read_all();
 			return;
 		};
 		self.save_changes();
 		let profile_problem = self.save_problem.take();
 		self.crosshair = self.library.load(&name);
-		self.profile_names = self.library.names();
+		self.profiles = self.library.read_all();
 		self.edit_settings(|settings| settings.profile_name = name);
 		self.save_problem = self.save_problem.take().or(profile_problem);
 	}
@@ -215,6 +215,13 @@ impl<S: System> Controller<S> {
 	fn edit_crosshair(&mut self, crosshair: Crosshair) {
 		self.crosshair = crosshair.clamped();
 		self.has_unsaved_changes = true;
+		let selected = self
+			.profiles
+			.iter_mut()
+			.find(|profile| profile.name == self.settings.profile_name);
+		if let Some(profile) = selected {
+			profile.crosshair = self.crosshair;
+		}
 		self.follow();
 	}
 
@@ -272,7 +279,7 @@ impl<S: System> Controller<S> {
 		let report: ImportReport = self.library.import(&profiles).map_err(describe)?;
 		match report.imported.as_slice() {
 			[name] => self.select_profile(name),
-			_ => self.profile_names = self.library.names(),
+			_ => self.profiles = self.library.read_all(),
 		}
 		Ok(Some(Reply::Imported { report }))
 	}
@@ -284,7 +291,7 @@ impl<S: System> Controller<S> {
 				name: self.settings.profile_name.clone(),
 				crosshair: self.crosshair,
 			}]),
-			ExportScope::All => export_profiles(&self.library.load_all()),
+			ExportScope::All => export_profiles(&self.library.read_all()),
 		}
 	}
 }

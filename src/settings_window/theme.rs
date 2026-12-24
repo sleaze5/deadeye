@@ -1,164 +1,180 @@
-use gpui::{Pixels, Rems, Rgba, px, rgb, rgba};
+use gpui::{FontWeight, Pixels, Rems, Rgba, px, rgb};
 
-pub const TITLE_BAR_HEIGHT: Pixels = px(32.0);
-pub const TITLE_BAR_CONTROL_INSET: Pixels = px(4.0);
-pub const CAPTION_BUTTON_WIDTH: Pixels = px(46.0);
-pub const CAPTION_GLYPH_SIZE: Pixels = px(10.0);
+/// The text size of Windows changes the rem, and every length in rems follows it.
 pub const BASE_TEXT_SIZE: f32 = 16.0;
-pub const RADIUS: Pixels = px(2.0);
-pub const LINE_HEIGHT: f32 = 1.35;
-pub const CONTROL_HEIGHT: Rems = Rems(1.5);
-pub const SEGMENT_HEIGHT: Rems = Rems(1.375);
-pub const PANEL_PADDING: Pixels = px(12.0);
-pub const CONTENT_PADDING: Rems = Rems(0.75);
-pub const PANEL_HEADER_HEIGHT: Rems = Rems(2.125);
+
+pub const FONT: &str = "Onest";
+pub const WEIGHT_TEXT: FontWeight = FontWeight::MEDIUM;
+pub const WEIGHT_STRONG: FontWeight = FontWeight::SEMIBOLD;
+pub const WEIGHT_TITLE: FontWeight = FontWeight::BOLD;
+pub const TEXT_SMALL: Rems = Rems(0.8125);
+pub const TEXT_BODY: Rems = Rems(0.9375);
+pub const TEXT_HEADING: Rems = Rems(1.125);
+pub const TEXT_TITLE: Rems = Rems(1.875);
+pub const LINE_HEIGHT: f32 = 1.3;
+
+pub const RADIUS_LARGE: Rems = Rems(1.625);
+pub const RADIUS: Rems = Rems(1.0);
+pub const RADIUS_SMALL: Rems = Rems(0.625);
+
+pub const RAIL_WIDTH: Rems = Rems(6.0);
+pub const INSPECTOR_WIDTH: Rems = Rems(23.25);
+pub const INSPECTOR_PADDING: Rems = Rems(1.5);
+/// The space between the stage and the edge of the window.
+pub const STAGE_MARGIN: Rems = Rems(1.0);
+pub const STAGE_PADDING: Rems = Rems(1.25);
+/// Keeps a useful stage between the rail and the inspector.
+pub const WIDE_LAYOUT_MIN_WIDTH: Rems = Rems(53.0);
+/// The share of the window height that the stage takes above the inspector.
+pub const NARROW_STAGE_SHARE: f32 = 0.42;
+
+pub const TILE_SIZE: Rems = Rems(3.75);
+pub const TILE_RADIUS: Rems = Rems(1.25);
+pub const TILE_PICTURE_SIZE: Rems = Rems(2.75);
+pub const TILE_GAP: Rems = Rems(0.75);
+pub const CONTROL_HEIGHT: Rems = Rems(2.5);
+pub const LARGE_CONTROL_HEIGHT: Rems = Rems(3.0);
+pub const FOLD_HEIGHT: Rems = Rems(3.25);
+pub const CAPTION_BUTTON_WIDTH: Rems = Rems(2.5);
+pub const CAPTION_BUTTON_HEIGHT: Rems = Rems(2.0);
+pub const LABEL_WIDTH: Rems = Rems(4.75);
+pub const VALUE_WIDTH: Rems = Rems(4.75);
+pub const COLOR_VALUE_WIDTH: Rems = Rems(6.5);
+pub const ICON_SIZE: Rems = Rems(1.125);
+pub const LARGE_ICON_SIZE: Rems = Rems(1.375);
+
+pub const SWITCH_WIDTH: Rems = Rems(3.125);
+pub const SWITCH_HEIGHT: Rems = Rems(1.875);
+pub const SWITCH_THUMB_SIZE: Rems = Rems(1.375);
+pub const SLIDER_HEIGHT: Rems = Rems(1.5);
+pub const SLIDER_TRACK_HEIGHT: Rems = Rems(0.625);
+pub const SLIDER_THUMB_SIZE: Rems = Rems(1.5);
+pub const SWATCH_SIZE: Rems = Rems(2.375);
+pub const SMALL_SWATCH_SIZE: Rems = Rems(1.0);
+pub const BACKGROUND_SWATCH_SIZE: Rems = Rems(2.25);
+pub const BACKGROUND_BAR_HEIGHT: Rems = Rems(3.5);
+pub const COLOR_AREA_HEIGHT: Rems = Rems(9.0);
+pub const COLOR_MARK_SIZE: Rems = Rems(1.125);
+
 pub const MENU_MARGIN: Pixels = px(8.0);
-pub const MENU_MIN_WIDTH: Rems = Rems(14.0);
-pub const MENU_MAX_WIDTH: Rems = Rems(30.0);
+pub const MENU_MIN_WIDTH: Rems = Rems(13.0);
+pub const MENU_MAX_WIDTH: Rems = Rems(24.0);
 pub const MENU_MAX_HEIGHT: Rems = Rems(21.25);
-pub const TOOLTIP_MAX_WIDTH: Rems = Rems(24.0);
-pub const PROFILE_WIDTH: Rems = Rems(14.0);
-pub const PREVIEW_WIDTH: Rems = Rems(19.0);
-pub const PREVIEW_HEIGHT: Rems = Rems(17.0);
-// Fits the preview next to one column of cards.
-pub const TWO_COLUMN_MIN_WIDTH: Rems = Rems(42.0);
-// Fits the preview next to two columns of cards.
-pub const THREE_COLUMN_MIN_WIDTH: Rems = Rems(64.0);
-pub const LABEL_WIDTH: Rems = Rems(5.5);
-pub const SHORTCUT_WIDTH: Rems = Rems(9.5);
-pub const VALUE_FIELD_WIDTH: Rems = Rems(4.5);
-pub const COLOR_FIELD_WIDTH: Rems = Rems(5.75);
-pub const SWATCH_WIDTH: Rems = Rems(2.5);
-pub const PRESET_SIZE: Rems = Rems(1.25);
-pub const COLOR_AREA_HEIGHT: Rems = Rems(7.0);
-pub const HUE_STRIP_HEIGHT: Rems = Rems(0.875);
-pub const COLOR_MARK_SIZE: Pixels = px(12.0);
-pub const HUE_MARK_WIDTH: Pixels = px(6.0);
-pub const INACTIVE_OPACITY: f32 = 0.4;
-pub const ICON_SIZE: Rems = Rems(0.875);
-pub const STATUS_DOT_SIZE: Pixels = px(6.0);
-pub const BADGE_PADDING_Y: Pixels = px(2.0);
-pub const SLIDER_TRACK_HEIGHT: Pixels = px(3.0);
-pub const SLIDER_THUMB_WIDTH: Pixels = px(6.0);
-pub const SLIDER_THUMB_HEIGHT: Pixels = px(14.0);
-pub const SCROLL_INDICATOR_WIDTH: Pixels = px(4.0);
-pub const SWITCH_WIDTH: Pixels = px(28.0);
-pub const SWITCH_HEIGHT: Pixels = px(14.0);
-pub const SWITCH_PADDING: Pixels = px(2.0);
-pub const SWITCH_THUMB_WIDTH: Pixels = px(10.0);
-pub const SWITCH_THUMB_HEIGHT: Pixels = px(8.0);
-// Every Windows version has Consolas.
-pub const MONOSPACE_FONT: &str = "Consolas";
+pub const MENU_ROW_HEIGHT: Rems = Rems(2.5);
+pub const TOOLTIP_MAX_WIDTH: Rems = Rems(20.0);
+pub const SCROLL_INDICATOR_WIDTH: Pixels = px(6.0);
+pub const RING_WIDTH: Pixels = px(3.0);
+pub const RING_GAP: Pixels = px(3.0);
+pub const INACTIVE_OPACITY: f32 = 0.45;
 
 pub fn window_background() -> Rgba {
-	rgb(0x0f_10_12)
+	rgb(0x21_1f_25)
 }
 
-pub fn chrome() -> Rgba {
-	rgb(0x0b_0c_0e)
-}
-
+/// The stage, a tile, and a folded section.
 pub fn surface() -> Rgba {
-	rgb(0x16_17_1a)
+	rgb(0x2c_29_31)
 }
 
-pub fn panel_header() -> Rgba {
-	rgb(0x1d_1f_24)
-}
-
-pub fn inset() -> Rgba {
-	rgb(0x12_13_17)
-}
-
-pub fn overlay() -> Rgba {
-	rgb(0x1c_1e_22)
-}
-
+/// A button on every surface, and the track of a slider.
 pub fn control() -> Rgba {
-	rgb(0x1a_1c_20)
+	rgb(0x39_35_40)
 }
 
-pub fn hover() -> Rgba {
-	rgb(0x24_26_2b)
+pub fn control_hover() -> Rgba {
+	rgb(0x4a_45_53)
 }
 
-pub fn selected() -> Rgba {
-	rgb(0x2a_2d_33)
-}
-
-pub fn border() -> Rgba {
-	rgb(0x2a_2d_33)
-}
-
-pub fn border_strong() -> Rgba {
-	rgb(0x3a_3e_45)
-}
-
-// Has a contrast of 3:1 on every background.
-pub fn control_border() -> Rgba {
-	rgb(0x6a_70_7a)
-}
-
-pub fn focus_border() -> Rgba {
-	rgb(0xb8_e0_c6)
+pub fn control_pressed() -> Rgba {
+	rgb(0x56_50_60)
 }
 
 pub fn text() -> Rgba {
-	rgb(0xe6_e8_eb)
+	rgb(0xf7_f3_f9)
 }
 
+/// Has a contrast of 4.5:1 on every surface but `control_hover`.
 pub fn text_muted() -> Rgba {
-	rgb(0x9a_a0_a8)
-}
-
-// Has a contrast of 4.5:1 on every background but `selected`.
-pub fn text_faint() -> Rgba {
-	rgb(0x8a_90_99)
+	rgb(0xb3_ab_bc)
 }
 
 pub fn accent() -> Rgba {
-	rgb(0x6c_b4_8a)
+	rgb(0xff_6b_ae)
 }
 
-pub fn accent_fill() -> Rgba {
-	rgb(0x2f_55_40)
+pub fn accent_hover() -> Rgba {
+	rgb(0xff_85_bd)
 }
 
-pub fn accent_tint() -> Rgba {
-	rgba(0x6c_b4_8a_24)
+/// The surface of a selected part.
+pub fn accent_surface() -> Rgba {
+	rgb(0x5b_2f_47)
+}
+
+pub fn accent_surface_hover() -> Rgba {
+	rgb(0x6e_3a_56)
+}
+
+/// White text on the accent would only have a contrast of 2.7:1.
+pub fn text_on_accent() -> Rgba {
+	rgb(0x21_1f_25)
+}
+
+pub fn thumb() -> Rgba {
+	rgb(0xff_ff_ff)
 }
 
 pub fn warning() -> Rgba {
-	rgb(0xe0_a4_5d)
+	rgb(0xff_c2_70)
 }
 
-pub fn warning_tint() -> Rgba {
-	rgba(0xe0_a4_5d_1f)
+pub fn warning_surface() -> Rgba {
+	rgb(0x46_38_2a)
 }
 
 pub fn close_hover() -> Rgba {
 	rgb(0xc4_2b_1c)
 }
 
-/// About as dark as a night scene of a game.
-pub fn preview_dark() -> Rgba {
-	rgb(0x20_24_28)
-}
+/// The backgrounds behind the crosshair, from a night scene to grass.
+pub mod stage {
+	use deadeye::settings::PreviewBackground;
+	use gpui::{Rgba, rgb};
 
-/// About as light as snow or sky in a game.
-pub fn preview_light() -> Rgba {
-	rgb(0xd8_de_e4)
+	pub fn background(background: PreviewBackground) -> Rgba {
+		match background {
+			PreviewBackground::Dark => super::surface(),
+			PreviewBackground::Light => rgb(0xf4_f1_ec),
+			PreviewBackground::Sky => rgb(0x8c_b9_de),
+			PreviewBackground::Sand => rgb(0xc9_a8_73),
+			PreviewBackground::Grass => rgb(0x54_70_40),
+		}
+	}
+
+	/// Has a contrast of 4.5:1 on its background.
+	pub fn text(background: PreviewBackground) -> Rgba {
+		match background {
+			PreviewBackground::Dark | PreviewBackground::Grass => super::text(),
+			PreviewBackground::Light
+			| PreviewBackground::Sky
+			| PreviewBackground::Sand => super::text_on_accent(),
+		}
+	}
 }
 
 #[cfg(windows)]
 pub mod tray_menu {
-	use gpui::{Pixels, Rems, px};
+	use gpui::Rems;
 
-	pub const WIDTH: Rems = Rems(15.0);
-	pub const PADDING: Pixels = px(4.0);
-	pub const ROW_HEIGHT: Rems = Rems(1.75);
-	pub const ROW_PADDING: Rems = Rems(0.5);
-	/// The extra small size of the text in the settings window.
-	pub const TEXT_SIZE: Rems = Rems(0.75);
-	pub const LINE_WIDTH: Pixels = px(1.0);
+	pub const WIDTH: Rems = Rems(17.0);
+	pub const RADIUS: Rems = Rems(1.25);
+	pub const PADDING: Rems = Rems(0.75);
+	pub const ROW_HEIGHT: Rems = Rems(2.75);
+	pub const ROW_PADDING: Rems = Rems(0.625);
+	pub const ROW_RADIUS: Rems = Rems(0.75);
+	pub const TILE_HEIGHT: Rems = Rems(6.375);
+	pub const TILE_RADIUS: Rems = Rems(1.125);
+	pub const TILE_GAP: Rems = Rems(0.5);
+	pub const TILE_LABEL_HEIGHT: Rems = Rems(2.25);
+	pub const PICTURE_SIZE: Rems = Rems(3.75);
 }

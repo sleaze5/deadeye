@@ -1,74 +1,82 @@
 use std::rc::Rc;
 
 use gpui::{
-	Context, Div, ElementId, Role, SharedString, Stateful, Toggled, div, prelude::*,
+	Context, Div, ElementId, Rgba, Role, SharedString, Stateful, Toggled, div,
+	prelude::*,
 };
 
 use super::{icon, text_tooltip};
+use crate::settings_window::assets::Icon;
 use crate::settings_window::keyboard::Control;
 use crate::settings_window::theme;
-
-// Lets the track of a switch follow the pointer over its label.
-const SWITCH_GROUP: &str = "switch";
 
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Control {
 	let label = label.into();
 	Control::new(id, Role::Button, label.clone(), |button| {
-		button_face(button, label)
-			.cursor_pointer()
+		button_face(button)
 			.bg(theme::control())
-			.hover(|button| button.bg(theme::hover()))
-			.active(|button| button.bg(theme::selected()))
+			.hover(|button| button.bg(theme::control_hover()))
+			.active(|button| button.bg(theme::control_pressed()))
+			.child(label)
 	})
 }
 
-pub fn disabled_button(
+/// The action that a form is for.
+pub fn primary_button(
 	id: impl Into<ElementId>,
-	label: &'static str,
-	reason: &'static str,
-) -> Stateful<Div> {
-	button_face(div().id(id), label)
-		.role(Role::Button)
-		.aria_label(label)
-		.aria_description(reason)
-		.opacity(theme::INACTIVE_OPACITY)
-		.tooltip(text_tooltip(reason))
+	label: impl Into<SharedString>,
+) -> Control {
+	let label = label.into();
+	Control::new(id, Role::Button, label.clone(), |button| {
+		button_face(button)
+			.bg(theme::accent())
+			.text_color(theme::text_on_accent())
+			.hover(|button| button.bg(theme::accent_hover()))
+			.active(|button| button.bg(theme::accent()))
+			.child(label)
+	})
 }
 
-fn button_face<E: Styled + ParentElement>(
-	button: E,
-	label: impl Into<SharedString>,
-) -> E {
+fn button_face(button: Stateful<Div>) -> Stateful<Div> {
 	button
 		.flex()
 		.flex_none()
 		.items_center()
 		.justify_center()
 		.h(theme::CONTROL_HEIGHT)
-		.px_3()
+		.px_4()
 		.rounded(theme::RADIUS)
-		.border_1()
-		.border_color(theme::control_border())
-		.text_xs()
-		.font_weight(gpui::FontWeight::MEDIUM)
-		.text_color(theme::text())
-		.child(label.into())
+		.font_weight(theme::WEIGHT_STRONG)
+		.cursor_pointer()
 }
 
 pub fn switch(id: impl Into<ElementId>, label: &'static str, is_on: bool) -> Control {
+	let (track, track_hover) = if is_on {
+		(theme::accent(), theme::accent_hover())
+	} else {
+		(theme::control_hover(), theme::control_pressed())
+	};
+	let padding = (theme::SWITCH_HEIGHT - theme::SWITCH_THUMB_SIZE) * 0.5;
 	Control::new(id, Role::Switch, label, |switch| {
 		switch
 			.aria_toggled(toggled(is_on))
 			.flex()
 			.flex_none()
 			.items_center()
-			.gap_2()
-			.h(theme::SEGMENT_HEIGHT)
+			.when(is_on, Styled::justify_end)
+			.w(theme::SWITCH_WIDTH)
+			.h(theme::SWITCH_HEIGHT)
+			.px(padding)
+			.rounded(theme::SWITCH_HEIGHT * 0.5)
+			.bg(track)
+			.hover(|switch| switch.bg(track_hover))
 			.cursor_pointer()
-			.text_xs()
-			.text_color(theme::text())
-			.group(SWITCH_GROUP)
-			.child(switch_state(is_on))
+			.child(
+				div()
+					.size(theme::SWITCH_THUMB_SIZE)
+					.rounded(theme::SWITCH_THUMB_SIZE * 0.5)
+					.bg(theme::thumb()),
+			)
 	})
 }
 
@@ -76,104 +84,90 @@ fn toggled(is_on: bool) -> Toggled {
 	if is_on { Toggled::True } else { Toggled::False }
 }
 
-fn switch_state(is_on: bool) -> Div {
-	let (track_color, thumb_color, border_color) = if is_on {
-		(theme::accent(), theme::window_background(), theme::accent())
-	} else {
-		(theme::control(), theme::text_muted(), theme::control_border())
-	};
-	div()
-		.flex()
-		.items_center()
-		.gap_2()
-		.child(div().text_color(theme::text_muted()).child(if is_on {
-			"On"
-		} else {
-			"Off"
-		}))
-		.child(
-			div()
-				.w(theme::SWITCH_WIDTH)
-				.h(theme::SWITCH_HEIGHT)
-				.p(theme::SWITCH_PADDING)
-				.rounded(theme::RADIUS)
-				.bg(track_color)
-				.border_1()
-				.border_color(border_color)
-				.when(!is_on, |track| {
-					track.group_hover(SWITCH_GROUP, |track| track.bg(theme::hover()))
-				})
-				.flex()
-				.when(is_on, Styled::justify_end)
-				.child(
-					div()
-						.w(theme::SWITCH_THUMB_WIDTH)
-						.h(theme::SWITCH_THUMB_HEIGHT)
-						.rounded(theme::RADIUS)
-						.bg(thumb_color),
-				),
-		)
-}
-
-/// A button that holds a state, such as one bar of the crosshair.
-pub fn toggle_button(
-	id: impl Into<ElementId>,
-	label: &'static str,
-	is_on: bool,
-) -> Control {
-	let (border, background, text) = if is_on {
-		(theme::accent(), theme::accent_tint(), theme::accent())
-	} else {
-		(theme::control_border(), theme::control(), theme::text_muted())
-	};
-	Control::new(id, Role::Switch, label, |button| {
-		button
-			.aria_toggled(toggled(is_on))
-			.flex()
-			.flex_none()
-			.items_center()
-			.justify_center()
-			.h(theme::SEGMENT_HEIGHT)
-			.px_2()
-			.rounded(theme::RADIUS)
-			.border_1()
-			.border_color(border)
-			.bg(background)
-			.text_xs()
-			.font_weight(gpui::FontWeight::MEDIUM)
-			.text_color(text)
-			.child(label)
-			.cursor_pointer()
-			.hover(|button| button.bg(theme::hover()))
-			.active(|button| button.bg(theme::selected()))
-	})
-}
-
+/// A round button with an icon, on the stage or next to a title.
 pub fn icon_button(
 	id: impl Into<ElementId>,
-	icon_font: &SharedString,
-	glyph: &'static str,
+	icon: Icon,
 	action: impl Into<SharedString>,
 ) -> Control {
 	let action = action.into();
-	Control::new(id, Role::Button, action.clone(), |button| {
-		button
-			.flex()
-			.flex_none()
-			.items_center()
-			.justify_center()
-			.size(theme::CONTROL_HEIGHT)
-			.rounded(theme::RADIUS)
+	icon_button_with_tooltip(id, icon, action.clone(), Some(action))
+}
+
+pub(super) fn icon_button_with_tooltip(
+	id: impl Into<ElementId>,
+	icon: Icon,
+	action: SharedString,
+	tooltip: Option<impl Into<SharedString>>,
+) -> Control {
+	Control::new(id, Role::Button, action, |button| {
+		icon_button_face(button, icon)
 			.cursor_pointer()
-			.hover(|button| button.bg(theme::hover()))
-			.active(|button| button.bg(theme::selected()))
-			.tooltip(text_tooltip(action))
-			.child(icon(icon_font, glyph, theme::text_muted()))
+			.hover(|button| button.bg(theme::control_hover()))
+			.active(|button| button.bg(theme::control_pressed()))
+			.when_some(tooltip, |button, text| button.tooltip(text_tooltip(text)))
 	})
 }
 
+pub fn disabled_icon_button(
+	id: impl Into<ElementId>,
+	icon: Icon,
+	action: &'static str,
+	reason: &'static str,
+) -> Stateful<Div> {
+	icon_button_face(div().id(id), icon)
+		.role(Role::Button)
+		.aria_label(action)
+		.aria_description(reason)
+		.opacity(theme::INACTIVE_OPACITY)
+		.tooltip(text_tooltip(reason))
+}
+
+fn icon_button_face(button: Stateful<Div>, icon_name: Icon) -> Stateful<Div> {
+	button
+		.flex()
+		.flex_none()
+		.items_center()
+		.justify_center()
+		.size(theme::CONTROL_HEIGHT)
+		.rounded(theme::CONTROL_HEIGHT * 0.5)
+		.bg(theme::control())
+		.child(icon(icon_name, theme::ICON_SIZE, theme::text()))
+}
+
+/// One of several choices with a picture, or a part that is on or off.
+pub fn choice(
+	id: impl Into<ElementId>,
+	role: Role,
+	label: &'static str,
+	is_selected: bool,
+	content: impl FnOnce(Rgba) -> Div,
+) -> Control {
+	let (background, hover, picture) = if is_selected {
+		(theme::accent_surface(), theme::accent_surface_hover(), theme::accent())
+	} else {
+		(theme::surface(), theme::control(), theme::text_muted())
+	};
+	Control::new(id, role, label, |choice| {
+		choice
+			.aria_toggled(toggled(is_selected))
+			.flex()
+			.flex_1()
+			.min_w_0()
+			.items_center()
+			.justify_center()
+			.h(theme::LARGE_CONTROL_HEIGHT)
+			.rounded(theme::RADIUS)
+			.bg(background)
+			.hover(|choice| choice.bg(hover))
+			.cursor_pointer()
+			.child(content(picture))
+	})
+}
+
+/// Exactly one of the options is selected.
 pub fn segmented<V: 'static>(
-	id: &str,
+	id: &'static str,
 	label: &'static str,
 	options: &[&'static str],
 	selected: usize,
@@ -182,15 +176,14 @@ pub fn segmented<V: 'static>(
 ) -> Stateful<Div> {
 	let on_select = Rc::new(on_select);
 	div()
-		.id(SharedString::from(id.to_owned()))
+		.id(id)
 		.role(Role::RadioGroup)
 		.aria_label(label)
 		.flex()
-		.flex_none()
+		.w_full()
+		.p_1()
 		.rounded(theme::RADIUS)
-		.bg(theme::inset())
-		.border_1()
-		.border_color(theme::control_border())
+		.bg(theme::window_background())
 		.children(options.iter().enumerate().map(|(index, option)| {
 			let on_select = Rc::clone(&on_select);
 			let is_selected = selected == index;
@@ -199,22 +192,19 @@ pub fn segmented<V: 'static>(
 				segment
 					.aria_toggled(toggled(is_selected))
 					.flex()
+					.flex_1()
 					.items_center()
-					.h(theme::SEGMENT_HEIGHT)
-					.px_3()
-					.text_xs()
-					.font_weight(gpui::FontWeight::MEDIUM)
+					.justify_center()
+					.h(theme::CONTROL_HEIGHT)
+					.rounded(theme::RADIUS * 0.75)
 					.cursor_pointer()
-					.when(index > 0, |segment| {
-						segment.border_l_1().border_color(theme::control_border())
-					})
 					.map(|segment| {
 						if is_selected {
-							segment.bg(theme::accent_fill()).text_color(theme::text())
+							segment.bg(theme::accent_surface())
 						} else {
-							segment.text_color(theme::text_muted()).hover(|segment| {
-								segment.bg(theme::hover()).text_color(theme::text())
-							})
+							segment
+								.text_color(theme::text_muted())
+								.hover(|segment| segment.text_color(theme::text()))
 						}
 					})
 					.child(*option)

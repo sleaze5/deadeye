@@ -253,7 +253,7 @@ impl App {
 		MenuContent {
 			is_crosshair_shown: system.is_crosshair_shown(),
 			starts_with_windows: system.starts_with_windows(),
-			profile_names: self.controller.profile_names().to_vec(),
+			profiles: self.controller.profiles().to_vec(),
 			selected_profile: self.controller.settings().profile_name.clone(),
 		}
 	}

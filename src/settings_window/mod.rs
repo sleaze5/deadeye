@@ -1,19 +1,24 @@
-mod cards;
+mod assets;
+mod caption_buttons;
 mod color_picker;
 mod connection;
 mod controls;
-mod crosshair_cards;
 mod fields;
-pub mod icons;
 mod keyboard;
-mod preview;
+mod pages;
+mod picture;
 mod profile_panel;
+mod rail;
+mod sections;
 mod shortcuts;
+mod stage;
 mod text_field;
 pub mod theme;
-mod title_bar;
 mod value_field;
 
+pub use assets::{MEDIUM_FONT, SEMIBOLD_FONT};
+
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::process::ExitCode;
@@ -25,34 +30,42 @@ use deadeye::history::History;
 use deadeye::messages::{Action, Notification, State};
 use deadeye::metadata;
 use gpui::{
-	App, Bounds, Context, Div, ElementId, FocusHandle, KeyDownEvent, Pixels, Role,
-	ScrollHandle, SharedString, Subscription, Task, TitlebarOptions, Window,
+	App, Bounds, Context, Div, ElementId, FocusHandle, KeyDownEvent, Pixels, Point,
+	Role, ScrollHandle, Size, Subscription, Task, TitlebarOptions, Window,
 	WindowBounds, WindowDecorations, WindowOptions, div, prelude::*, px, relative,
 	size,
 };
 
+use assets::{Assets, BOLD_FONT};
+use caption_buttons::caption_bar;
 use color_picker::ColorPicker;
 use connection::Connection;
-use controls::{OpenMenu, SelectEvent};
+use controls::{OpenMenu, SelectEvent, scroll_indicator};
 use fields::NumberField;
 use keyboard::KeyboardNavigation;
-use preview::PreviewImage;
+use picture::{StagePicture, Thumbnails};
 use profile_panel::ProfileForm;
+use sections::Section;
 use shortcuts::ShortcutRecorder;
-use title_bar::{TitleBarStatus, title_bar};
 use value_field::ValueEdit;
 
-const WINDOW_WIDTH: Pixels = px(1120.0);
-const WINDOW_HEIGHT: Pixels = px(780.0);
-const MIN_WINDOW_WIDTH: Pixels = px(480.0);
-const MIN_WINDOW_HEIGHT: Pixels = px(400.0);
+/// At a text size of 100%. The window grows with the text size of Windows.
+const WINDOW_SIZE: Size<Pixels> = size(px(1190.0), px(816.0));
+const MIN_WINDOW_SIZE: Size<Pixels> = size(px(480.0), px(560.0));
 
 /// Runs until the user closes the window or the main process ends.
 pub fn run() -> ExitCode {
 	let notifications = connection::listen();
 	let exit_code = Rc::new(Cell::new(ExitCode::SUCCESS));
 	let exit_code_of_window = Rc::clone(&exit_code);
-	gpui_platform::application().run(move |cx: &mut App| {
+	gpui_platform::application().with_assets(Assets).run(move |cx: &mut App| {
+		let fonts = [MEDIUM_FONT, SEMIBOLD_FONT, BOLD_FONT].map(Cow::Borrowed).into();
+		if let Err(error) = cx.text_system().add_fonts(fonts) {
+			deadeye::logging::write(
+				"could not load the font",
+				&[("error", &format!("{error:#}"))],
+			);
+		}
 		cx.spawn(async move |cx| {
 			let state = loop {
 				match notifications.recv().await {
@@ -87,20 +100,18 @@ pub fn run() -> ExitCode {
 
 fn window_options(cx: &App) -> WindowOptions {
 	let visible_size =
-		cx.primary_display().map_or(size(WINDOW_WIDTH, WINDOW_HEIGHT), |display| {
-			display.visible_bounds().size
-		});
-	let window_size = size(
-		WINDOW_WIDTH.min(visible_size.width),
-		WINDOW_HEIGHT.min(visible_size.height),
-	);
+		cx.primary_display().map(|display| display.visible_bounds().size);
+	let fitting = |wanted: Size<Pixels>| {
+		let wanted = wanted.map(|length| length * crate::platform::text_scale_factor());
+		visible_size.map_or(wanted, |visible| wanted.min(&visible))
+	};
 	WindowOptions {
 		window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
 			None,
-			window_size,
+			fitting(WINDOW_SIZE),
 			cx,
 		))),
-		window_min_size: Some(size(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)),
+		window_min_size: Some(fitting(MIN_WINDOW_SIZE)),
 		titlebar: Some(TitlebarOptions {
 			title: Some(metadata::DISPLAY_NAME.into()),
 			appears_transparent: true,
@@ -114,8 +125,16 @@ fn window_options(cx: &App) -> WindowOptions {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SelectId {
-	Profile,
+	ProfileMenu,
 	Monitor,
+}
+
+/// What the inspector shows next to the stage.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+	Crosshair,
+	Shortcuts,
+	App,
 }
 
 pub struct SettingsWindow {
@@ -125,17 +144,20 @@ pub struct SettingsWindow {
 	state: State,
 	history: History,
 	failure: Option<String>,
+	page: Page,
+	open_section: Section,
 	open_menu: Option<(SelectId, OpenMenu)>,
 	focus_before_menu: Option<FocusHandle>,
-	content_scroll: ScrollHandle,
+	inspector_scroll: ScrollHandle,
+	rail_scroll: ScrollHandle,
 	track_bounds: HashMap<ElementId, Rc<Cell<Bounds<Pixels>>>>,
 	dragged_number: Option<NumberField>,
 	value_edit: Option<ValueEdit>,
 	color_picker: Option<ColorPicker>,
 	profile_form: Option<ProfileForm>,
 	shortcut_recorder: ShortcutRecorder,
-	preview: Option<PreviewImage>,
-	icon_font: SharedString,
+	stage_picture: StagePicture,
+	thumbnails: Thumbnails,
 	root_focus: FocusHandle,
 	_notifications: Task<()>,
 	_tab_navigation: Subscription,
@@ -151,35 +173,39 @@ impl SettingsWindow {
 		window.set_rem_size(px(
 			theme::BASE_TEXT_SIZE * crate::platform::text_scale_factor()
 		));
-		let installed_fonts = window.text_system().all_font_names();
-		let icon_font = icons::FONTS
-			.into_iter()
-			.find(|font| installed_fonts.iter().any(|installed| installed == font))
-			.unwrap_or(icons::FONTS[0]);
-		let content_scroll = ScrollHandle::new();
-		cx.set_global(KeyboardNavigation::new(content_scroll.clone()));
+		let inspector_scroll = ScrollHandle::new();
+		let rail_scroll = ScrollHandle::new();
+		cx.set_global(KeyboardNavigation::new(vec![
+			inspector_scroll.clone(),
+			rail_scroll.clone(),
+		]));
 		let root_focus = cx.focus_handle();
 		window.focus(&root_focus, cx);
-		Self {
+		let settings_window = Self {
 			connection: Connection::default(),
 			state,
 			history: History::default(),
 			failure: None,
+			page: Page::Crosshair,
+			open_section: Section::Bars,
 			open_menu: None,
 			focus_before_menu: None,
-			content_scroll,
+			inspector_scroll,
+			rail_scroll,
 			track_bounds: HashMap::new(),
 			dragged_number: None,
 			value_edit: None,
 			color_picker: None,
 			profile_form: None,
 			shortcut_recorder: ShortcutRecorder::new(cx.focus_handle()),
-			preview: None,
-			icon_font: icon_font.into(),
+			stage_picture: StagePicture::default(),
+			thumbnails: Thumbnails::default(),
 			root_focus,
 			_notifications: Self::follow_notifications(notifications, window, cx),
 			_tab_navigation: Self::follow_tab(cx),
-		}
+		};
+		settings_window.scroll_to_selected_profile();
+		settings_window
 	}
 
 	fn follow_notifications(
@@ -271,8 +297,21 @@ impl SettingsWindow {
 			self.value_edit = None;
 			self.dragged_number = None;
 			self.color_picker = None;
+			self.close_form_of_old_profile();
 		}
 		self.state = state;
+		if !is_same_profile {
+			self.scroll_to_selected_profile();
+		}
+	}
+
+	fn scroll_to_selected_profile(&self) {
+		let mut profiles = self.state.profiles.iter();
+		if let Some(index) =
+			profiles.position(|profile| profile.name == self.profile_name())
+		{
+			self.rail_scroll.scroll_to_item(index);
+		}
 	}
 
 	fn send(&mut self, action: Action) -> u64 {
@@ -393,51 +432,87 @@ impl SettingsWindow {
 		cx.stop_propagation();
 	}
 
-	fn title_bar_status(&self) -> TitleBarStatus {
-		if self.state.is_crosshair_shown {
-			TitleBarStatus { text: "Crosshair shown", color: theme::accent() }
-		} else {
-			TitleBarStatus { text: "Crosshair hidden", color: theme::warning() }
-		}
+	fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
+		self.stop_recording();
+		self.page = page;
+		self.inspector_scroll.set_offset(Point::default());
+		cx.notify();
 	}
 
-	fn render_cards(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-		let width = window.viewport_size().width;
-		let rem_size = window.rem_size();
-		let has_two_columns = width >= theme::TWO_COLUMN_MIN_WIDTH.to_pixels(rem_size);
-		let has_three_columns =
-			width >= theme::THREE_COLUMN_MIN_WIDTH.to_pixels(rem_size);
-		let preview = self.render_preview(window, cx);
-		let bars = self.render_bars(window, cx);
-		let dot = self.render_dot(window, cx);
-		let position = self.render_position(window, cx);
-		let shortcuts = self.render_shortcuts(cx);
-		let app = self.render_app(cx);
-		let cards = if has_three_columns {
-			div()
-				.flex()
-				.items_start()
-				.gap_3()
-				.child(column().child(bars).child(shortcuts).child(app))
-				.child(column().child(dot).child(position))
-		} else {
-			column().child(bars).child(dot).child(position).child(shortcuts).child(app)
+	fn render_inspector(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
+		let content = div()
+			.flex()
+			.flex_col()
+			.gap_2()
+			.w_full()
+			.min_h_full()
+			// Leaves room for the focus ring of the first control.
+			.pt(theme::RING_WIDTH + theme::RING_GAP)
+			.px(theme::INSPECTOR_PADDING)
+			.pb(theme::STAGE_MARGIN)
+			.children(self.render_notices());
+		let content = match self.page {
+			Page::Crosshair => content
+				.children(self.render_profile(window, cx))
+				.children(self.render_sections(window, cx)),
+			Page::Shortcuts => content.children(self.render_shortcuts_page(cx)),
+			Page::App => content.children(self.render_app_page(cx)),
 		};
-		if has_two_columns {
+		div()
+			.relative()
+			.flex_1()
+			.min_h_0()
+			.child(
+				div()
+					.id("inspector")
+					.track_scroll(&self.inspector_scroll)
+					.size_full()
+					.overflow_y_scroll()
+					.child(content),
+			)
+			.child(scroll_indicator(self.inspector_scroll.clone()))
+	}
+
+	/// The stage is left of the inspector, or above it in a narrow window.
+	fn render_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+		let rem_size = window.rem_size();
+		let viewport = window.viewport_size();
+		let is_wide =
+			viewport.width >= theme::WIDE_LAYOUT_MIN_WIDTH.to_pixels(rem_size);
+		let margin = theme::STAGE_MARGIN.to_pixels(rem_size);
+		let rail_width = theme::RAIL_WIDTH.to_pixels(rem_size);
+		if is_wide {
+			let inspector_width = theme::INSPECTOR_WIDTH.to_pixels(rem_size);
+			let stage_size = size(
+				viewport.width - rail_width - inspector_width,
+				viewport.height - margin * 2.0,
+			);
 			div()
 				.flex()
-				.items_start()
-				.gap_3()
-				.child(div().flex_none().w(theme::PREVIEW_WIDTH).child(preview))
-				.child(cards.flex_1().min_w_0())
+				.child(self.render_stage(stage_size, window, cx).my(margin))
+				.child(
+					div()
+						.flex()
+						.flex_none()
+						.flex_col()
+						.w(inspector_width)
+						.h_full()
+						.child(caption_bar(window))
+						.child(self.render_inspector(window, cx)),
+				)
 		} else {
-			div().flex().flex_col().gap_3().child(preview).child(cards)
+			let stage_size = size(
+				viewport.width - rail_width - margin,
+				viewport.height * theme::NARROW_STAGE_SHARE,
+			);
+			div()
+				.flex()
+				.flex_col()
+				.child(caption_bar(window))
+				.child(self.render_stage(stage_size, window, cx).my_2())
+				.child(self.render_inspector(window, cx))
 		}
 	}
-}
-
-fn column() -> Div {
-	div().flex().flex_col().flex_1().min_w_0().gap_3()
 }
 
 impl Render for SettingsWindow {
@@ -461,35 +536,13 @@ impl Render for SettingsWindow {
 				cx.notify();
 			}))
 			.flex()
-			.flex_col()
 			.bg(theme::window_background())
 			.text_color(theme::text())
+			.text_size(theme::TEXT_BODY)
+			.font_family(theme::FONT)
+			.font_weight(theme::WEIGHT_TEXT)
 			.line_height(relative(theme::LINE_HEIGHT))
-			.child(title_bar(&self.title_bar_status(), &self.icon_font, window))
-			.child(
-				div()
-					.relative()
-					.flex_1()
-					.min_h_0()
-					.child(
-						div()
-							.id("content")
-							.track_scroll(&self.content_scroll)
-							.size_full()
-							.overflow_y_scroll()
-							.child(
-								div()
-									.w_full()
-									.flex()
-									.flex_col()
-									.gap_3()
-									.p(theme::CONTENT_PADDING)
-									.children(self.render_notices())
-									.child(self.render_profile(window, cx))
-									.child(self.render_cards(window, cx)),
-							),
-					)
-					.child(controls::scroll_indicator(self.content_scroll.clone())),
-			)
+			.child(self.render_rail(window, cx))
+			.child(self.render_content(window, cx).flex_1().min_w_0().h_full())
 	}
 }

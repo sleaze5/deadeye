@@ -117,7 +117,7 @@ impl NumberField {
 	pub fn unit(self) -> &'static str {
 		match self {
 			Self::Opacity(_) | Self::OutlineOpacity(_) => "%",
-			_ => "px",
+			_ => " px",
 		}
 	}
 

@@ -1,12 +1,15 @@
 use deadeye::crosshair::{Color, Crosshair};
 use gpui::{ClickEvent, Context, Div, KeyDownEvent, Role, SharedString, div, prelude::*};
 
-use super::controls::{SliderSetup, icon_button, row, slider};
+use super::assets::Icon;
+use super::controls::{SliderSetup, icon, icon_button, row, slider, text_tooltip};
 use super::fields::{ColorField, NumberField};
 use super::keyboard::Control;
-use super::{SettingsWindow, icons, theme};
+use super::{SettingsWindow, theme};
 
 const SHIFT_STEP: i32 = 10;
+/// Shows Reset while the pointer is on the setting.
+const NUMBER_GROUP: &str = "number";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ValueField {
@@ -55,7 +58,7 @@ pub(super) struct ValueEdit {
 }
 
 impl SettingsWindow {
-	pub(super) fn render_number_row(
+	pub(super) fn render_number(
 		&mut self,
 		field: NumberField,
 		window: &gpui::Window,
@@ -87,27 +90,45 @@ impl SettingsWindow {
 			window,
 			cx,
 		);
-		let reset = div().size(theme::CONTROL_HEIGHT).flex_none().when(
-			value != default,
-			|space| {
-				space.child(
-					icon_button(
-						element_id(field, "reset"),
-						&self.icon_font,
-						icons::RESET,
-						format!("Reset to {default} {}", field.unit()),
-					)
-					.on_click(cx.listener(
-						move |settings_window, _, _, cx| {
-							settings_window.set_number(field, default, true, cx);
-						},
-					)),
-				)
-			},
-		);
-		row(field.label(), value_slider)
-			.child(self.render_value_field(ValueField::Number(field), cx))
-			.child(reset)
+		let reset = (value != default).then(|| {
+			let action = format!("Reset to {default}{}", field.unit());
+			Control::new(
+				element_id(field, "reset"),
+				Role::Button,
+				action.clone(),
+				|reset| {
+					reset
+						.flex()
+						.flex_none()
+						.items_center()
+						.justify_center()
+						.size(theme::SLIDER_HEIGHT)
+						.rounded(theme::RADIUS_SMALL)
+						.opacity(0.0)
+						.group_hover(NUMBER_GROUP, |reset| reset.opacity(1.0))
+						.hover(|reset| reset.bg(theme::control()))
+						.cursor_pointer()
+						.tooltip(text_tooltip(action))
+						.child(icon(
+							Icon::Reset,
+							theme::ICON_SIZE * 0.8,
+							theme::text_muted(),
+						))
+				},
+			)
+			.on_click(cx.listener(move |settings_window, _, _, cx| {
+				settings_window.set_number(field, default, true, cx);
+			}))
+		});
+		let header = div()
+			.flex()
+			.items_center()
+			.gap_1()
+			.child(div().text_color(theme::text_muted()).child(field.label()))
+			.children(reset)
+			.child(div().flex_1())
+			.child(self.render_value_at_edge(ValueField::Number(field), cx));
+		div().group(NUMBER_GROUP).flex().flex_col().child(header).child(value_slider)
 	}
 
 	/// A field with buttons that move the value by one pixel.
@@ -117,39 +138,39 @@ impl SettingsWindow {
 		actions: [&'static str; 2],
 		cx: &mut Context<Self>,
 	) -> Div {
-		let nudge = |part, glyph, action, change: i32| {
-			icon_button(element_id(field, part), &self.icon_font, glyph, action)
-				.on_click(cx.listener(
-					move |settings_window, event: &ClickEvent, _, cx| {
-						let step = if event.modifiers().shift { SHIFT_STEP } else { 1 };
-						let value = field.get(&settings_window.state.crosshair);
-						settings_window.set_number(
-							field,
-							value + change * step,
-							true,
-							cx,
-						);
-					},
-				))
+		let nudge = |part, icon, action, change: i32| {
+			icon_button(element_id(field, part), icon, action).on_click(cx.listener(
+				move |settings_window, event: &ClickEvent, _, cx| {
+					let step = if event.modifiers().shift { SHIFT_STEP } else { 1 };
+					let value = field.get(&settings_window.state.crosshair);
+					settings_window.set_number(field, value + change * step, true, cx);
+				},
+			))
 		};
 		let [lower, raise] = actions;
 		row(
 			field.label(),
 			div()
 				.flex()
+				.flex_1()
 				.items_center()
-				.gap_1()
-				.child(nudge("lower", icons::SUBTRACT, lower, -1))
+				.justify_between()
+				.child(nudge("lower", Icon::Minimize, lower, -1))
 				.child(self.render_value_field(ValueField::Number(field), cx))
-				.child(nudge("raise", icons::ADD, raise, 1)),
+				.child(nudge("raise", Icon::Add, raise, 1)),
 		)
 	}
 
-	pub(super) fn render_value_field(
+	/// The padding of the field reaches past the edge, so that the value aligns.
+	pub(super) fn render_value_at_edge(
 		&self,
 		field: ValueField,
 		cx: &Context<Self>,
-	) -> Control {
+	) -> Div {
+		div().flex_none().mr_neg_2().child(self.render_value_field(field, cx))
+	}
+
+	fn render_value_field(&self, field: ValueField, cx: &Context<Self>) -> Control {
 		let edit = self.value_edit.as_ref().filter(|edit| edit.field == field);
 		let is_editing = edit.is_some();
 		let saved_text = field.text(&self.state.crosshair);
@@ -159,10 +180,8 @@ impl SettingsWindow {
 		};
 		let is_selected = edit.is_some_and(|edit| edit.is_replacing);
 		let (width, unit) = match field {
-			ValueField::Number(number) => {
-				(theme::VALUE_FIELD_WIDTH, Some(number.unit()))
-			},
-			ValueField::Color(_) => (theme::COLOR_FIELD_WIDTH, None),
+			ValueField::Number(number) => (theme::VALUE_WIDTH, number.unit()),
+			ValueField::Color(_) => (theme::COLOR_VALUE_WIDTH, ""),
 		};
 		let id = SharedString::from(format!("{field:?}-value"));
 		Control::new(id, Role::TextInput, field.label(), |control| {
@@ -171,34 +190,22 @@ impl SettingsWindow {
 				.flex()
 				.flex_none()
 				.items_center()
-				.map(
-					|control| {
-						if unit.is_some() { control.justify_end() } else { control }
-					},
-				)
-				.gap_1()
-				.w(width)
-				.h(theme::CONTROL_HEIGHT)
+				.justify_end()
+				.when(is_editing, |control| control.bg(theme::control()))
+				.hover(|control| control.bg(theme::control()))
+				.min_w(width)
+				.h(theme::SLIDER_HEIGHT)
 				.px_2()
-				.rounded(theme::RADIUS)
-				.border_1()
-				.border_color(if is_editing {
-					theme::accent()
-				} else {
-					theme::control_border()
-				})
-				.bg(theme::control())
+				.rounded(theme::RADIUS_SMALL)
 				.cursor_text()
-				.text_xs()
-				.font_family(theme::MONOSPACE_FONT)
+				.text_color(theme::text())
+				.font_weight(theme::WEIGHT_STRONG)
 				.child(
 					div()
-						.when(is_selected, |text| text.bg(theme::accent_fill()))
+						.when(is_selected, |text| text.bg(theme::accent_surface()))
 						.child(text),
 				)
-				.children(
-					unit.map(|unit| div().text_color(theme::text_muted()).child(unit)),
-				)
+				.child(unit)
 				.on_key_down(cx.listener(
 					move |settings_window, event: &KeyDownEvent, _, cx| {
 						if settings_window.follow_value_key(field, event, cx) {

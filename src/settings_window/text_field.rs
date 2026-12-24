@@ -192,8 +192,6 @@ impl Render for TextField {
 			.left_0()
 			.size_full()
 		};
-		let border_color =
-			if is_focused { theme::accent() } else { theme::control_border() };
 		div()
 			.id("text-field")
 			.role(Role::TextInput)
@@ -205,20 +203,19 @@ impl Render for TextField {
 			.flex()
 			.items_center()
 			.w_full()
-			.h(theme::CONTROL_HEIGHT)
-			.px_2()
+			.h(theme::LARGE_CONTROL_HEIGHT)
+			.px_4()
 			.rounded(theme::RADIUS)
-			.border_1()
-			.border_color(border_color)
-			.bg(theme::control())
+			.border_color(if is_focused { theme::accent() } else { theme::control() })
+			.border_2()
+			.bg(theme::window_background())
 			.overflow_hidden()
 			.cursor_text()
-			.text_xs()
 			.child(input)
 			.child(
 				div()
 					.when(self.is_replacing && is_focused, |text| {
-						text.bg(theme::accent_fill())
+						text.bg(theme::accent_surface())
 					})
 					.child(text),
 			)

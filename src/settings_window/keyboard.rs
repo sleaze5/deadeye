@@ -1,24 +1,37 @@
 use gpui::{
-	App, ClickEvent, Div, ElementId, FocusHandle, Global, IntoElement, Pixels,
-	RenderOnce, Role, ScrollHandle, SharedString, Stateful, Window, canvas, div,
-	prelude::*, px,
+	AbsoluteLength, App, Bounds, ClickEvent, Div, ElementId, FocusHandle, Global,
+	IntoElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString, Stateful,
+	Window, canvas, div, prelude::*, px,
 };
 
 use super::theme;
 
 const REVEAL_MARGIN: Pixels = px(16.0);
+const FOCUS_RING_WIDTH: Pixels = px(2.0);
+/// Leaves a gap of one pixel between the control and its ring.
+const FOCUS_RING_DISTANCE: Pixels = px(5.0);
 
 pub struct KeyboardNavigation {
 	is_focus_visible: bool,
 	should_reveal_focus: bool,
-	content_scroll: ScrollHandle,
+	scrolls: Vec<ScrollHandle>,
 }
 
 impl Global for KeyboardNavigation {}
 
 impl KeyboardNavigation {
-	pub fn new(content_scroll: ScrollHandle) -> Self {
-		Self { is_focus_visible: false, should_reveal_focus: false, content_scroll }
+	/// The scroll areas keep the focused control in view.
+	pub fn new(scrolls: Vec<ScrollHandle>) -> Self {
+		Self { is_focus_visible: false, should_reveal_focus: false, scrolls }
+	}
+
+	/// The scroll area that shows a part with this clip.
+	fn scroll_of(&self, clip: Bounds<Pixels>) -> Option<&ScrollHandle> {
+		self.scrolls.iter().find(|scroll| {
+			let bounds = scroll.bounds();
+			(bounds.top(), bounds.bottom()) == (clip.top(), clip.bottom())
+				&& (bounds.left(), bounds.right()) == (clip.left(), clip.right())
+		})
 	}
 
 	pub fn show_focus(&mut self) {
@@ -75,26 +88,35 @@ impl RenderOnce for Control {
 		let is_focus_visible = focus.is_focused(window)
 			&& cx.global::<KeyboardNavigation>().is_focus_visible;
 		let mut element = self.element;
-		let has_border =
-			self.focus_part.is_some() || element.style().border_widths.top.is_some();
+		let radius = element.style().corner_radii.top_left.unwrap_or_default();
+		let has_focus_part = self.focus_part.is_some();
 		element
 			.track_focus(&focus)
-			.when(is_focus_visible, |control| {
-				control.border_color(theme::focus_border())
-			})
-			.when(is_focus_visible && !has_border, |control| {
-				control.child(
-					div()
-						.absolute()
-						.inset_0()
-						.rounded(theme::RADIUS)
-						.border_1()
-						.border_color(theme::focus_border()),
-				)
-			})
+			.when(is_focus_visible, |control| control.opacity(1.0))
 			.children(self.focus_part.map(|part| part(is_focus_visible)))
+			.when(is_focus_visible && !has_focus_part, |control| {
+				control.child(focus_ring(radius, window))
+			})
 			.child(reveal_when_focused(focus))
 	}
+}
+
+/// A white ring with a dark edge, which stands out on every background of the stage.
+pub fn focus_ring(radius: AbsoluteLength, window: &Window) -> Div {
+	let radius = radius.to_pixels(window.rem_size());
+	div()
+		.absolute()
+		.inset(-FOCUS_RING_DISTANCE)
+		.rounded(radius + FOCUS_RING_DISTANCE)
+		.border(FOCUS_RING_WIDTH)
+		.border_color(theme::window_background())
+		.child(
+			div()
+				.size_full()
+				.rounded(radius + FOCUS_RING_DISTANCE - FOCUS_RING_WIDTH)
+				.border(FOCUS_RING_WIDTH)
+				.border_color(theme::text()),
+		)
 }
 
 fn reveal_when_focused(focus: FocusHandle) -> impl IntoElement {
@@ -105,10 +127,14 @@ fn reveal_when_focused(focus: FocusHandle) -> impl IntoElement {
 			{
 				return;
 			}
+			let clip = window.content_mask().bounds;
 			let navigation = cx.global_mut::<KeyboardNavigation>();
 			navigation.should_reveal_focus = false;
-			let visible_bounds = navigation.content_scroll.bounds();
-			let mut offset = navigation.content_scroll.offset();
+			let Some(scroll) = navigation.scroll_of(clip) else {
+				return;
+			};
+			let visible_bounds = scroll.bounds();
+			let mut offset = scroll.offset();
 			let space_above =
 				control_bounds.top() - REVEAL_MARGIN - visible_bounds.top();
 			let space_below =
@@ -120,7 +146,7 @@ fn reveal_when_focused(focus: FocusHandle) -> impl IntoElement {
 			} else {
 				return;
 			}
-			navigation.content_scroll.set_offset(offset);
+			scroll.set_offset(offset);
 			window.on_next_frame(|window, _| window.refresh());
 		},
 		|_, (), _, _| {},
