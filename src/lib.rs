@@ -1,3 +1,4 @@
+pub mod canvas;
 pub mod controller;
 pub mod crosshair;
 pub mod history;
