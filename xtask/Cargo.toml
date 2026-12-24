@@ -5,6 +5,6 @@ publish = false
 version = "0.0.0"
 
 [dependencies]
-ico = "0.5.0"
+ico = "0.6.0"
 image = { version = "0.25.10", default-features = false }
-resvg = "0.48.1"
+resvg = "0.51.0"
