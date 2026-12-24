@@ -150,6 +150,7 @@ Each entry gives a term and its meaning. The words after "Not:" must not name th
 - settings window: The window in which the user changes the crosshair and the settings. In code, the settings process runs it. Not: config window, customization window, dialog.
 - tray menu: The menu of the tray icon. Not: context menu, task menu.
 - settings: The app options that are not part of a profile, such as the shortcuts. Not: config, preferences.
+- Enabled: The switch that shows the crosshair on the monitor. Its shortcut is "Turn on or off". Not: Show in game, active, visible.
 - shortcut: A key combination that runs an action from any app, such as Ctrl+Shift+X. Not: hotkey, keybind, keyboard shortcut.
 - notice: A message in the window that the user should act on or know. Not: banner, alert, toast.
 - monitor: A display that is connected to the computer. Not: screen, display (for the device).

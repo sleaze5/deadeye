@@ -24,17 +24,18 @@ impl SettingsWindow {
 		cx: &mut Context<Self>,
 	) -> Stateful<Div> {
 		let is_shown = self.state.is_crosshair_shown;
-		let show = switch("show-crosshair", "Show the crosshair in the game", is_shown)
-			.on_click(cx.listener(move |settings_window, _, _, _| {
+		let show = switch("show-crosshair", "Enabled", is_shown).on_click(cx.listener(
+			move |settings_window, _, _, _| {
 				settings_window.send(Action::ShowCrosshair { is_shown: !is_shown });
-			}));
+			},
+		));
 		let labeled_show = div()
-			.id("show-in-game")
+			.id("enabled")
 			.flex()
 			.items_center()
 			.gap_1p5()
 			.tooltip(text_tooltip("Shows or hides the crosshair on your monitor"))
-			.child("Show in game")
+			.child("Enabled")
 			.child(show);
 		// Without occlusion, a press on a control would drag the window.
 		let controls = || div().flex().flex_none().items_center().occlude();

@@ -34,7 +34,7 @@ impl SettingsWindow {
 		let is_recording = recorder.recorded == Some(action);
 		let (name, description) = match action {
 			ShortcutAction::ShowOrHide => {
-				("Show or hide", "Show or hide the crosshair")
+				("Turn on or off", "Turn the crosshair on or off")
 			},
 			ShortcutAction::NextProfile => ("Next profile", "Select the next profile"),
 		};

@@ -97,7 +97,7 @@ Every interactive building block shows each state that applies to it, in the sam
 
 ### Layout
 
-- The title bar has the name of the app with its menu, Undo and Redo, Show in game, and the window buttons. Its free space moves the window.
+- The title bar has the name of the app with its menu, Undo and Redo, Enabled, and the window buttons. Its free space moves the window.
 - The profile pane shows each profile as a row with the picture of its crosshair. The selected row has the "…" menu. The shortcuts, Start with Windows, Import, and Export are at the bottom, because they belong to no profile.
 - The viewport shows the crosshair in the center of a grid with one cell for each pixel. The rulers count the pixels from the center of the crosshair, and mark the part that it covers. While the user changes a length, the viewport measures it.
 - The status strip shows the background of the viewport, the size of the crosshair, the zoom, and the monitor.
@@ -139,7 +139,7 @@ _Editable list: keep its entries current without confirmation, as [AGENTS.md](..
 - `src/settings_window/assets.rs`: the font Geist, the icons of Lucide, and the pictures of the shapes and the bars, from `assets/`.
 - `src/settings_window/keyboard.rs`: `Control`, the base of every interactive building block, with keyboard focus, the focus ring, the scroll position that keeps the focus visible, and the role and name for screen readers.
 - `src/settings_window/controls/`: `button`, `primary_button`, `icon_button`, `disabled_icon_button`, `switch`, `option_button` in an `options_row`, `select_field`, `with_menu` for a control that opens a menu, `selection_bar`, `pointer_area` for a part that follows a drag, `row` for a label with its control, `wide_row` for one with a control at the right edge, `heading`, `subheading` for a group in a section, `swatch`, `notice`, `muted_text`, `toned_text`, `scroll_indicator`, and `text_tooltip`.
-- `src/settings_window/title_bar.rs`: the menu of the app, Undo, Redo, Show in game, and the window buttons.
+- `src/settings_window/title_bar.rs`: the menu of the app, Undo, Redo, Enabled, and the window buttons.
 - `src/settings_window/profile_pane.rs`: the rows of the profiles with their menu, and Start with Windows.
 - `src/settings_window/profile_forms.rs`: the forms that rename, delete, import, and export profiles.
 - `src/settings_window/shortcuts.rs`: the rows of the shortcuts, with the recorder of each one.
@@ -153,13 +153,13 @@ _Editable list: keep its entries current without confirmation, as [AGENTS.md](..
 - `src/settings_window/color_picker.rs`: the field of a color, and its picker with the color area, the hue strip, and the presets.
 - `src/settings_window/text_field.rs`: a field for one line of text, such as the name of a profile.
 - `src/settings_window/fields.rs`: the numbers and colors of the crosshair, with their labels, ranges, and units.
-- `src/main_process/windows/tray_menu.rs`: the tray menu, with Show in game, the profiles, Start with Windows, Open settings, and Exit.
+- `src/main_process/windows/tray_menu.rs`: the tray menu, with Enabled, the profiles below their label, Start with Windows, Open settings, and Exit.
 - `src/canvas.rs`: the filled, rounded, and cut areas that the tray menu draws without a graphics library.
 
 ## Honest UI
 
 - The preview shows the exact pixels that the overlay shows, from the same renderer and at the same scale. The status strip gives the size and the zoom.
-- Show in game shows whether the crosshair is on the monitor, also when a shortcut or the tray menu changed it.
+- Enabled shows whether the crosshair is on the monitor, also when a shortcut or the tray menu changed it.
 - When Windows refuses a shortcut, say so next to it.
 - When the selected monitor is not connected, say where the crosshair is.
 
@@ -186,7 +186,7 @@ Review the full window, then each component in each state, at the real window si
 - [ ] The window looks like a precise tool, the crosshair stands out most, and every part reads as one system.
 - [ ] All values come from the theme module. A new pattern has a name and a reason.
 - [ ] The change follows the [UI conventions](#ui-conventions). Edges share axes, and adjacent text shares a baseline.
-- [ ] The preview, Show in game, and the notices show the real state of the main process.
+- [ ] The preview, Enabled, and the notices show the real state of the main process.
 - [ ] Each interactive part shows its [States](#states), and text, spacing, and sizes follow the [Design standards](#design-standards).
 - [ ] Contrast meets [Accessibility](#accessibility), and no meaning depends on color alone.
 - [ ] The layout holds at the minimum, default, and wide sizes, and at 200% text size of Windows.
