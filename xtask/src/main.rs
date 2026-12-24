@@ -15,53 +15,47 @@ const SOURCE_RENDER_SIZE: u32 = ICON_SIZES[ICON_SIZES.len() - 1] * 4;
 const USAGE: &str = "Usage: cargo xtask <task>
 
 Tasks:
-  check             Run lints, static analysis and tests
-  check --fix       Apply automatic lint fixes, then run check
-  fix               Apply automatic lint fixes, format the code, then run check
+  check             Run Clippy on all targets with every warning as an error
+  check --fix       Apply automatic Clippy fixes, then run check
+  fix               Apply automatic Clippy fixes, format the code, run check, then run test
   format            Format the code
   format --check    Check the formatting without changing anything
+  test              Run all tests
   icon              Generate assets/icon.ico from assets/icon.svg";
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 fn main() -> ExitCode {
 	let arguments: Vec<String> = env::args().skip(1).collect();
-	let argument_slices: Vec<&str> = arguments.iter().map(String::as_str).collect();
-	let result = match argument_slices.as_slice() {
-		["check"] => check(false),
-		["check", "--fix"] => check(true),
+	let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+	let outcome = match arguments.as_slice() {
+		["check"] => check(),
+		["check", "--fix"] => apply_lint_fixes().and_then(|()| check()),
 		["fix"] => fix(),
 		["format"] => format(false),
 		["format", "--check"] => format(true),
+		["test"] => test(),
 		["icon"] => icon(),
 		_ => Err(USAGE.into()),
 	};
-	match result {
+	match outcome {
 		Ok(()) => ExitCode::SUCCESS,
-		Err(e) => {
-			eprintln!("{e}");
+		Err(error) => {
+			eprintln!("{error}");
 			ExitCode::FAILURE
 		},
 	}
 }
 
-fn check(apply_fixes_first: bool) -> Result {
-	if apply_fixes_first {
-		apply_lint_fixes()?;
-	}
-	run_lints()?;
-	run_cargo(&["test", "--workspace", "--locked"])
-}
-
 fn fix() -> Result {
 	apply_lint_fixes()?;
 	format(false)?;
-	check(false)
+	check()?;
+	test()
 }
 
 fn apply_lint_fixes() -> Result {
-	run_cargo(&[
-		"clippy",
+	run_clippy(&[
 		"--workspace",
 		"--all-targets",
 		"--fix",
@@ -70,32 +64,38 @@ fn apply_lint_fixes() -> Result {
 	])
 }
 
-fn run_lints() -> Result {
-	run_cargo(&[
-		"clippy",
-		"--workspace",
-		"--all-targets",
-		"--locked",
-		"--",
-		"-D",
-		"warnings",
-	])
+fn check() -> Result {
+	run_clippy(&["--workspace", "--all-targets", "--locked", "--", "-D", "warnings"])
 }
 
-fn format(check_only: bool) -> Result {
-	let mut fmt_arguments = vec!["fmt", "--all"];
-	if check_only {
-		fmt_arguments.push("--check");
+fn format(is_check_only: bool) -> Result {
+	let mut arguments = vec!["fmt", "--all"];
+	if is_check_only {
+		arguments.push("--check");
 	}
-	run_cargo(&fmt_arguments)
+	run_cargo(&arguments)
 }
 
-fn run_cargo(args: &[&str]) -> Result {
+fn test() -> Result {
+	run_cargo(&["test", "--workspace", "--locked"])
+}
+
+// Another host checks the Windows code with the Windows SDK of cargo-xwin.
+fn run_clippy(arguments: &[&str]) -> Result {
+	let clippy: &[&str] = if cfg!(windows) {
+		&["clippy"]
+	} else {
+		&["xwin", "clippy", "--target", "x86_64-pc-windows-msvc"]
+	};
+	run_cargo(&[clippy, arguments].concat())
+}
+
+fn run_cargo(arguments: &[&str]) -> Result {
 	let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
 	let status =
-		Command::new(cargo).args(args).current_dir(workspace_root()).status()?;
+		Command::new(cargo).args(arguments).current_dir(workspace_root()).status()?;
 	if !status.success() {
-		return Err(format!("cargo {} failed", args.join(" ")).into());
+		return Err(format!("cargo {} failed", arguments.join(" ")).into());
 	}
 	Ok(())
 }

@@ -1,0 +1,40 @@
+version: 2
+updates:
+  # Lockfile-only updates stay inside the requirements of Cargo.toml, so a 0.x crate never takes
+  # a minor version, which Cargo treats as breaking.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    versioning-strategy: lockfile-only
+    allow:
+      - dependency-type: all
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+    groups:
+      crates:
+        patterns: ["*"]
+
+  # Rust has no major updates, and an ignore rule for them makes this updater fail.
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+    groups:
+      actions:
+        patterns: ["*"]
