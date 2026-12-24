@@ -1,5 +1,5 @@
 use deadeye::crosshair::{Bars, Color, Crosshair, Dot, Outline, Shape};
-use deadeye::render::{CrosshairImage, render_crosshair};
+use deadeye::render::{CrosshairImage, render_crosshair, render_thumbnail};
 
 const WHITE_PIXEL: u32 = 0xFFFF_FFFF;
 const BLACK_PIXEL: u32 = 0xFF00_0000;
@@ -143,4 +143,26 @@ fn the_gap_is_the_same_on_each_side() {
 		let expected = 2 * (12 + 6) + usize::from(thickness_px % 2 == 1);
 		assert_eq!(image.visible_size(), (expected, expected), "{thickness_px}");
 	}
+}
+
+#[test]
+fn an_enlarged_image_repeats_each_pixel() {
+	let image = CrosshairImage { side_length: 2, pixels: vec![1, 2, 3, 4] };
+	let expected = vec![1, 1, 2, 2, 1, 1, 2, 2, 3, 3, 4, 4, 3, 3, 4, 4];
+	assert_eq!(image.enlarged(2).pixels, expected);
+}
+
+#[test]
+fn a_thumbnail_keeps_the_pixels_of_a_small_crosshair() {
+	let crosshair = Crosshair::default();
+	let thumbnail = render_thumbnail(&crosshair, 60, 1.0);
+	assert_eq!(thumbnail, render_crosshair(&crosshair, 1.0));
+}
+
+#[test]
+fn a_thumbnail_reduces_a_large_crosshair() {
+	let bars = Bars { length_px: 50, gap_px: 50, thickness_px: 1, ..Bars::default() };
+	let thumbnail = render_thumbnail(&only_bars(bars), 40, 1.0);
+	assert_eq!(thumbnail.side_length, 40);
+	assert!(thumbnail.pixels.iter().any(|pixel| *pixel != 0));
 }

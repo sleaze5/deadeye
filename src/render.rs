@@ -35,6 +35,64 @@ impl CrosshairImage {
 			span(&|row| indices.clone().any(|column| is_visible(column, row))),
 		)
 	}
+
+	/// Repeats each pixel, so that the enlarged image stays sharp.
+	#[must_use]
+	pub fn enlarged(&self, zoom: usize) -> Self {
+		let side_length = self.side_length * zoom;
+		let pixels = (0..side_length * side_length)
+			.map(|index| {
+				let (column, row) =
+					(index % side_length / zoom, index / side_length / zoom);
+				self.pixels[row * self.side_length + column]
+			})
+			.collect();
+		Self { side_length, pixels }
+	}
+
+	/// Averages the pixels that each pixel of the smaller image covers.
+	fn reduced(&self, side_length: usize) -> Self {
+		let covered = |index: usize| {
+			let start = index * self.side_length / side_length;
+			let end = ((index + 1) * self.side_length).div_ceil(side_length);
+			start..end
+		};
+		let pixels = (0..side_length * side_length)
+			.map(|index| {
+				let columns = covered(index % side_length);
+				let mut sums = [0_usize; 4];
+				let mut count = 0;
+				for row in covered(index / side_length) {
+					for column in columns.clone() {
+						let pixel = self.pixels[row * self.side_length + column];
+						for (sum, channel) in sums.iter_mut().zip(pixel.to_le_bytes()) {
+							*sum += usize::from(channel);
+						}
+						count += 1;
+					}
+				}
+				u32::from_le_bytes(
+					sums.map(|sum| u8::try_from(sum / count).unwrap_or(u8::MAX)),
+				)
+			})
+			.collect();
+		Self { side_length, pixels }
+	}
+}
+
+/// A picture of the crosshair for a list. It has the size of the crosshair on the
+/// monitor, unless that is more than `max_side_length`.
+pub fn render_thumbnail(
+	crosshair: &Crosshair,
+	max_side_length: usize,
+	scale_factor: f32,
+) -> CrosshairImage {
+	let image = render_crosshair(crosshair, scale_factor);
+	if image.side_length > max_side_length {
+		image.reduced(max_side_length.max(1))
+	} else {
+		image
+	}
 }
 
 #[expect(
@@ -242,17 +300,17 @@ impl Layer {
 	}
 }
 
-struct RoundedRectangle {
-	center_x: f32,
-	center_y: f32,
-	half_width: f32,
-	half_height: f32,
-	corner_radius: f32,
+pub(crate) struct RoundedRectangle {
+	pub(crate) center_x: f32,
+	pub(crate) center_y: f32,
+	pub(crate) half_width: f32,
+	pub(crate) half_height: f32,
+	pub(crate) corner_radius: f32,
 }
 
 impl RoundedRectangle {
 	/// Negative inside the shape.
-	fn signed_distance(&self, x: f32, y: f32) -> f32 {
+	pub(crate) fn signed_distance(&self, x: f32, y: f32) -> f32 {
 		let outside_x =
 			(x - self.center_x).abs() - (self.half_width - self.corner_radius);
 		let outside_y =
