@@ -256,6 +256,8 @@ pub mod tray_menu {
 	pub const BORDER_WIDTH: Pixels = px(1.0);
 	/// The space above and below a group of rows.
 	pub const PADDING: Rems = at_full_size(5.0);
+	/// The label above a group of rows.
+	pub const LABEL_HEIGHT: Rems = at_full_size(28.0);
 	pub const ROW_HEIGHT: Rems = at_full_size(32.0);
 	pub const PROFILE_ROW_HEIGHT: Rems = at_full_size(36.0);
 	pub const ROW_PADDING: Rems = at_full_size(14.0);

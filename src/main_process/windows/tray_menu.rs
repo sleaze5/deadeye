@@ -94,6 +94,8 @@ struct PlacedItem {
 
 struct Layout {
 	items: Vec<PlacedItem>,
+	/// The label above the profiles.
+	profile_label: Area,
 	/// The lines between the groups of items.
 	separators: Vec<Area>,
 	height: f32,
@@ -267,7 +269,7 @@ impl TrayMenu {
 	fn groups(&self) -> [Vec<Item>; 3] {
 		let content = &self.content;
 		let show = Item::Switch {
-			label: "Show in game",
+			label: "Enabled",
 			is_on: content.is_crosshair_shown,
 			command: MenuCommand::ShowCrosshair(!content.is_crosshair_shown),
 		};
@@ -294,14 +296,23 @@ impl TrayMenu {
 		let padding = metrics.rems(theme::tray_menu::PADDING);
 		let width = metrics.rems(theme::tray_menu::WIDTH) - 2.0 * border;
 		let place = |top, height| Area { left: border, top, width, height };
-		let mut layout =
-			Layout { items: Vec::new(), separators: Vec::new(), height: border };
+		let mut layout = Layout {
+			items: Vec::new(),
+			profile_label: Area::default(),
+			separators: Vec::new(),
+			height: border,
+		};
 		for (index, group) in self.groups().into_iter().enumerate() {
 			if index > 0 {
 				layout.separators.push(place(layout.height, border));
 				layout.height += border;
 			}
 			layout.height += padding;
+			if matches!(group.first(), Some(Item::Profile { .. })) {
+				let height = metrics.rems(theme::tray_menu::LABEL_HEIGHT);
+				layout.profile_label = place(layout.height, height);
+				layout.height += height;
+			}
 			for item in group {
 				let height = metrics.rems(item.height());
 				layout

@@ -91,6 +91,13 @@ impl<'a> Painter<'a> {
 			self.paint_item(&mut canvas, placed, self.menu.highlighted == Some(index));
 		}
 		self.paint_scroll_position(&mut canvas, &layout.items);
+		let padding = self.metrics.rems(theme::tray_menu::ROW_PADDING);
+		let profile_label = Area {
+			left: layout.profile_label.left + padding,
+			width: layout.profile_label.width - 2.0 * padding,
+			..layout.profile_label
+		};
+		self.write("Profile", profile_label, theme::text_low());
 		for (index, placed) in layout.items.iter().enumerate() {
 			self.write_label(placed, self.menu.highlighted == Some(index));
 		}
