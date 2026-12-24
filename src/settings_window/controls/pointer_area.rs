@@ -2,9 +2,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-	AnyElement, Bounds, Context, CursorStyle, Div, MouseButton, MouseDownEvent,
-	MouseMoveEvent, MouseUpEvent, Pixels, Point, Stateful, Window, canvas, point,
-	prelude::*, px,
+	AnyElement, Bounds, ClickEvent, Context, CursorStyle, Div, MouseButton,
+	MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Stateful, Window,
+	canvas, point, prelude::*, px,
 };
 
 use super::{float_over_window, pointer_layer};
@@ -28,17 +28,28 @@ pub fn pointer_area<V: 'static>(
 ) -> (Decorate, Option<AnyElement>) {
 	let on_drag = Rc::new(on_drag);
 	let bounds_for_press = Rc::clone(&area.bounds);
+	let bounds_for_click = Rc::clone(&area.bounds);
 	let bounds_for_layout = Rc::clone(&area.bounds);
 	let on_press = Rc::clone(&on_drag);
+	let on_quick_click = Rc::clone(&on_drag);
 	let press_listener =
 		cx.listener(move |view, event: &MouseDownEvent, _, cx: &mut Context<V>| {
 			on_drag_start(view, cx);
 			let position = position_in(event.position, bounds_for_press.get());
 			on_press(view, position, false, cx);
 		});
+	// The release of a quick click comes before the part that covers the window.
+	let click_listener =
+		cx.listener(move |view, event: &ClickEvent, _, cx: &mut Context<V>| {
+			if !event.is_keyboard() {
+				let position = position_in(event.position(), bounds_for_click.get());
+				on_quick_click(view, position, true, cx);
+			}
+		});
 	let decorate = move |element: Stateful<Div>| {
 		element
 			.on_mouse_down(MouseButton::Left, press_listener)
+			.on_click(click_listener)
 			.child(measure_bounds(bounds_for_layout))
 	};
 	let capture = area.is_dragging.then(|| {
