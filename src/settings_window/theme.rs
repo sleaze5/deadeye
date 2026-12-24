@@ -54,7 +54,6 @@ pub const CONTROL_HEIGHT: Rems = at_full_size(26.0);
 pub const ICON_BUTTON_SIZE: Rems = at_full_size(26.0);
 pub const CAPTION_BUTTON_WIDTH: Rems = at_full_size(46.0);
 pub const LABEL_WIDTH: Rems = at_full_size(86.0);
-pub const OPACITY_WIDTH: Rems = at_full_size(56.0);
 pub const RESET_SIZE: Rems = at_full_size(24.0);
 pub const FIELD_HANDLE_WIDTH: Pixels = px(2.0);
 pub const CARET_WIDTH: Pixels = px(1.0);

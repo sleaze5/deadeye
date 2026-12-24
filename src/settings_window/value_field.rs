@@ -4,7 +4,7 @@ use deadeye::crosshair::{Color, Crosshair};
 use gpui::{
 	AccessibleAction, AnyElement, ClickEvent, Context, CursorStyle, Div, ElementId,
 	KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, Pixels, Point, Role,
-	SharedString, Stateful, Window, div, prelude::*, px, relative,
+	SharedString, Window, div, prelude::*, px, relative,
 };
 
 use super::assets::Icon;
@@ -79,8 +79,6 @@ enum NumberLook {
 	/// Shows where the value is in its range.
 	Filled,
 	Named(&'static str),
-	/// The end of a field that also shows a color.
-	Joined,
 }
 
 impl SettingsWindow {
@@ -133,14 +131,6 @@ impl SettingsWindow {
 		.group(NUMBER_GROUP)
 	}
 
-	pub(super) fn render_opacity(
-		&mut self,
-		field: NumberField,
-		cx: &mut Context<Self>,
-	) -> Control {
-		self.render_number_field(field, NumberLook::Joined, cx)
-	}
-
 	fn render_number_field(
 		&mut self,
 		field: NumberField,
@@ -163,7 +153,7 @@ impl SettingsWindow {
 				});
 			}
 		};
-		let content = self.render_number_content(field, look, is_active);
+		let content = self.render_number_content(field, is_active);
 		let control =
 			Control::new(id, Role::SpinButton, field.full_label(), |control| {
 				control
@@ -182,7 +172,9 @@ impl SettingsWindow {
 					} else {
 						CursorStyle::ResizeLeftRight
 					})
-					.map(|control| number_frame(control, look, is_active))
+					.map(|control| field_frame(control, is_active))
+					.flex_1()
+					.font_weight(theme::WEIGHT_STRONG)
 					.child(measure_bounds(bounds))
 					.when(look == NumberLook::Filled, |control| {
 						let share =
@@ -229,8 +221,6 @@ impl SettingsWindow {
 						},
 					))
 			});
-		let control =
-			if look == NumberLook::Joined { control.focus_inside() } else { control };
 		let control = if is_active { control.without_focus_ring() } else { control };
 		control.on_click(cx.listener(
 			move |settings_window, event: &ClickEvent, _, cx| {
@@ -242,12 +232,8 @@ impl SettingsWindow {
 		))
 	}
 
-	fn render_number_content(
-		&self,
-		field: NumberField,
-		look: NumberLook,
-		is_active: bool,
-	) -> Div {
+	fn render_number_content(&self, field: NumberField, is_active: bool) -> Div {
+		let unit = field.unit();
 		let unit_color =
 			if is_active { theme::text_on_accent_surface() } else { theme::text_low() };
 		div()
@@ -258,14 +244,13 @@ impl SettingsWindow {
 			.items_center()
 			.justify_end()
 			.child(self.render_value(ValueField::Number(field)))
-			.child(match look {
-				NumberLook::Joined => div().child(field.unit()),
-				_ => div()
-					.pl_1()
+			.child(
+				div()
+					.when(unit.starts_with(' '), Styled::pl_1)
 					.font_weight(theme::WEIGHT_TEXT)
 					.text_color(unit_color)
-					.child(field.unit().trim_start()),
-			})
+					.child(unit.trim_start()),
+			)
 	}
 
 	pub(super) fn render_color_code(
@@ -525,7 +510,7 @@ impl NumberLook {
 	fn name(self) -> Option<&'static str> {
 		match self {
 			Self::Named(name) => Some(name),
-			_ => None,
+			Self::Filled => None,
 		}
 	}
 }
@@ -625,21 +610,4 @@ fn range_fill(share: f32, is_active: bool) -> Div {
 
 fn element_id(field: NumberField, part: &str) -> ElementId {
 	SharedString::from(format!("{field:?}-{part}")).into()
-}
-
-fn number_frame(
-	control: Stateful<Div>,
-	look: NumberLook,
-	is_active: bool,
-) -> Stateful<Div> {
-	match look {
-		NumberLook::Joined => control
-			.flex_none()
-			.w(theme::OPACITY_WIDTH)
-			.h_full()
-			.border_l_1()
-			.border_color(theme::field_border())
-			.when(is_active, |control| control.bg(theme::accent_surface())),
-		_ => field_frame(control, is_active).flex_1().font_weight(theme::WEIGHT_STRONG),
-	}
 }

@@ -111,7 +111,7 @@ Every interactive building block shows each state that applies to it, in the sam
 - A number is a field. A drag to the left or right changes it, a click starts typing, and an arrow key moves it by 1, or by 10 with Shift. Page Up and Page Down move it by a tenth of its range, and Home and End to its limits. The fill of the field shows where the value is in its range.
 - Reset appears next to the label of a number that differs from its default, on hover or keyboard focus. "Reset crosshair" in the menu of the profile does the same for all values.
 - A choice with up to 4 options shows each option as a button, with a picture when a picture says more than the word. A choice with more options is a select.
-- A color is a field with a swatch, the color code, and the opacity. The swatch opens the color picker below the field.
+- A color is a field with a swatch and the color code. The swatch opens the color picker below the field. The opacity is a number in the next row.
 - A select opens on Enter, Space, or an arrow. Arrows, Home, and End move in its menu, Enter selects, and Escape closes it.
 - A shortcut shows its keys. A click on them records others.
 - The ring of the keyboard focus is `FOCUS_RING_WIDTH` wide and never moves the control. It stands around a control, and inside a row or a part of a field. Show it only after the user pressed a key. A field that the user types into shows its caret instead.

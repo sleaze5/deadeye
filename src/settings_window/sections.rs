@@ -79,12 +79,8 @@ impl SettingsWindow {
 			numbers.iter().map(|field| self.render_number(*field, cx)).collect();
 		section
 			.children(numbers)
-			.child(self.render_color(
-				ColorField::Fill(part),
-				NumberField::Opacity(part),
-				window,
-				cx,
-			))
+			.child(self.render_color(ColorField::Fill(part), window, cx))
+			.child(self.render_number(NumberField::Opacity(part), cx))
 			.child(self.render_shape(part, cx))
 			.when(part == Part::Bars, |section| section.child(self.render_sides(cx)))
 	}
@@ -163,12 +159,8 @@ impl SettingsWindow {
 		}
 		section
 			.child(self.render_number(NumberField::OutlineThickness(scope), cx))
-			.child(self.render_color(
-				ColorField::Outline(scope),
-				NumberField::OutlineOpacity(scope),
-				window,
-				cx,
-			))
+			.child(self.render_color(ColorField::Outline(scope), window, cx))
+			.child(self.render_number(NumberField::OutlineOpacity(scope), cx))
 	}
 
 	fn render_outline_scopes(selected: OutlineScope, cx: &mut Context<Self>) -> Div {

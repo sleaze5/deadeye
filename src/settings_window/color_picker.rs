@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use super::controls::{PointerArea, pointer_area, row, swatch, text_tooltip};
-use super::fields::{ColorField, NumberField};
+use super::fields::ColorField;
 use super::keyboard::Control;
 use super::value_field::{ValueField, field_frame, property_label};
 use super::{SettingsWindow, theme};
@@ -57,15 +57,12 @@ impl SettingsWindow {
 	pub(super) fn render_color(
 		&mut self,
 		field: ColorField,
-		opacity: NumberField,
 		window: &Window,
 		cx: &mut Context<Self>,
 	) -> Div {
 		let color = field.get(&self.state.crosshair);
 		let is_open = self.is_picker_open(field);
-		let is_active = is_open
-			|| self.is_editing(ValueField::Color(field))
-			|| self.active_number == Some(opacity);
+		let is_active = is_open || self.is_editing(ValueField::Color(field));
 		let own_color = Control::new(
 			SharedString::from(format!("{field:?}-swatch")),
 			Role::ColorWell,
@@ -97,8 +94,7 @@ impl SettingsWindow {
 				.min_w_0()
 				.items_center()
 				.child(own_color)
-				.child(self.render_color_code(field, cx))
-				.child(self.render_opacity(opacity, cx)),
+				.child(self.render_color_code(field, cx)),
 		);
 		div()
 			.flex()

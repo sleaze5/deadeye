@@ -51,7 +51,7 @@ use shortcuts::ShortcutRecorder;
 use value_field::{NumberDrag, ValueEdit};
 
 /// At a text size of 100%. The window grows with the text size of Windows.
-const WINDOW_SIZE: Size<Pixels> = size(px(1200.0), px(800.0));
+const WINDOW_SIZE: Size<Pixels> = size(px(1200.0), px(820.0));
 const MIN_WINDOW_SIZE: Size<Pixels> = size(px(560.0), px(560.0));
 
 /// Runs until the user closes the window or the main process ends.
