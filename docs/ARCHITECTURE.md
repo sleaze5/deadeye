@@ -10,7 +10,8 @@ _Editable list: keep its entries current without confirmation, as [AGENTS.md](..
 
 - `src/lib.rs`: the library. It never imports GPUI or a window API.
     - `crosshair`: the bars, the dot, and the offset, with the range of each value.
-    - `render`: the picture of a crosshair at a scale.
+    - `render`: the picture of a crosshair at a scale, enlarged for the preview, or reduced for a tile.
+    - `canvas`: a picture that the tray menu fills with rounded areas and crosshairs.
     - `profiles`: the saved crosshairs, with one file for each profile, and the versioned export format that imports one profile or all of them.
     - `settings`: persistence of the app settings, and the actions that a shortcut can run.
     - `shortcut`: a key combination, its text, and its key codes in Windows.
@@ -36,7 +37,7 @@ _Editable list: keep its entries current without confirmation, as [AGENTS.md](..
 ## Module rules
 
 - Give each module one capability and a small, explicit interface, so that a new feature has an obvious home.
-- Point every dependency toward the more stable module: `crosshair` ← `render`, `profiles`, and `settings` ← `controller` ← the binary. A module uses only the modules to its left.
+- Point every dependency toward the more stable module: `crosshair` ← `render` and `canvas`, `profiles`, and `settings` ← `controller` ← the binary. A module uses only the modules to its left.
 - Keep the library free of GPUI and of windows, so that the tests run on every system.
 - Decide in the library, and show in the binary. The settings window holds only presentation and interaction state.
 - Add a trait only when it has two implementations.

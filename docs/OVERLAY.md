@@ -15,6 +15,7 @@ A crosshair runs next to a game for hours. It must take no frame time, no proces
 ## Drawing
 
 - Draw the crosshair once, into a bitmap that is only as large as the crosshair, and pass it to Windows with `UpdateLayeredWindow`. Windows keeps the picture and composes it. The app keeps no copy.
+- Draw the tray menu into its own bitmap while it is open, and free the bitmap and the fonts when it closes.
 - Draw again only when the crosshair, its place, or its scale changed. Compare them before you draw.
 - Never draw on a timer, for each frame, or with the graphics card.
 - Never hook, inject into, or read another process. The overlay is a normal window, so the app does not touch the game.

@@ -169,6 +169,10 @@ Each entry gives a term and its meaning. The words after "Not:" must not name th
 - shape: Rounded or Sharp corners. Not: style, corner radius (in UI text).
 - offset: The distance of the crosshair from the center of the monitor, horizontal and vertical. In UI text, write "position". Not: nudge.
 - preview: The enlarged picture of the crosshair in the settings window. Not: demo, sample.
+- stage: In code and documents only: the large area of the settings window that shows the preview. Not: canvas (for the area), viewport.
+- background: The color behind the preview, which imitates a place in a game. Not: scene, backdrop.
+- section: A part of the inspector that folds, such as Bars or Position. Not: panel, tab, accordion.
+- tile: The picture of a profile that selects it. Not: card (for a profile), thumbnail (in UI text).
 - profile: A saved crosshair with its position. Not: preset (for a profile), config, theme.
 - preset: A built-in color in the color picker. Not: profile (for a preset), swatch.
 
