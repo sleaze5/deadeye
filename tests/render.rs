@@ -82,14 +82,17 @@ fn each_bar_can_be_hidden() {
 
 #[test]
 fn the_image_is_symmetric() {
-	let image = render_crosshair(&Crosshair::default(), 1.5);
-	let side = image.side_length;
-	for row in 0..side {
-		for column in 0..side {
-			let pixel = image.pixels[row * side + column];
-			assert_eq!(pixel, image.pixels[row * side + side - 1 - column]);
-			assert_eq!(pixel, image.pixels[(side - 1 - row) * side + column]);
-			assert_eq!(pixel, image.pixels[column * side + row]);
+	for is_angled in [false, true] {
+		let bars = Bars { is_angled, ..Bars::default() };
+		let image = render_crosshair(&Crosshair { bars, ..Crosshair::default() }, 1.5);
+		let side = image.side_length;
+		for row in 0..side {
+			for column in 0..side {
+				let pixel = image.pixels[row * side + column];
+				assert_eq!(pixel, image.pixels[row * side + side - 1 - column]);
+				assert_eq!(pixel, image.pixels[(side - 1 - row) * side + column]);
+				assert_eq!(pixel, image.pixels[column * side + row]);
+			}
 		}
 	}
 }
@@ -208,4 +211,80 @@ fn the_edges_of_a_bar_match_its_pixels() {
 		assert_eq!(edges.outer, from_center(columns.end), "{thickness_px}");
 		assert_eq!(edges.half_thickness, from_center(rows.end), "{thickness_px}");
 	}
+}
+
+#[test]
+fn an_angled_bar_points_to_a_corner() {
+	let hidden = Bars {
+		has_top: false,
+		has_bottom: false,
+		has_left: false,
+		has_right: false,
+		is_angled: true,
+		thickness_px: 2,
+		gap_px: 4,
+		length_px: 10,
+		shape: Shape::Sharp,
+		..Bars::default()
+	};
+	for (bars, is_right, is_upper) in [
+		(Bars { has_top: true, ..hidden }, true, true),
+		(Bars { has_right: true, ..hidden }, true, false),
+		(Bars { has_bottom: true, ..hidden }, false, false),
+		(Bars { has_left: true, ..hidden }, false, true),
+	] {
+		let image = render_crosshair(&only_bars(bars), 1.0);
+		let (columns, rows) = image.visible_area();
+		let middle = image.side_length / 2;
+		assert_eq!(columns.start >= middle, is_right);
+		assert_eq!(columns.end <= middle, !is_right);
+		assert_eq!(rows.end <= middle, is_upper);
+		assert_eq!(rows.start >= middle, !is_upper);
+		assert_eq!(columns.len(), rows.len());
+	}
+}
+
+#[test]
+fn angled_bars_are_as_thick_as_straight_bars() {
+	for thickness_px in 1..=6 {
+		let area = |is_angled| {
+			let bars = Bars {
+				is_angled,
+				thickness_px,
+				length_px: 20,
+				shape: Shape::Sharp,
+				outline: without_outline(),
+				..Bars::default()
+			};
+			let image = render_crosshair(&only_bars(bars), 1.0);
+			image.pixels.iter().map(|pixel| (pixel >> 24) as f32 / 255.0).sum::<f32>()
+		};
+		let ratio = area(true) / area(false);
+		assert!((ratio - 1.0).abs() < 0.035, "{thickness_px} px: {ratio}");
+	}
+}
+
+#[test]
+fn angled_bars_are_inside_the_image() {
+	for (gap_px, thickness_px) in [(0, 20), (0, 1), (50, 1), (50, 20)] {
+		let bars = Bars { is_angled: true, gap_px, thickness_px, ..Bars::default() };
+		let image = render_crosshair(&only_bars(bars), 1.5);
+		let (columns, rows) = image.visible_area();
+		assert!(columns.start > 0 && columns.end < image.side_length);
+		assert!(rows.start > 0 && rows.end < image.side_length);
+	}
+}
+
+#[test]
+fn a_dot_between_angled_bars_stays_sharp() {
+	let red = Color::new(0xFF, 0x00, 0x00);
+	let bars = Bars { is_angled: true, color: red, thickness_px: 1, ..Bars::default() };
+	let dot = Dot {
+		size_px: 4,
+		shape: Shape::Sharp,
+		outline: without_outline(),
+		..Dot::default()
+	};
+	let image = render_crosshair(&Crosshair { bars, dot, ..Crosshair::default() }, 1.0);
+	assert_eq!(count(&image, WHITE_PIXEL), 16);
 }

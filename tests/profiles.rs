@@ -151,3 +151,20 @@ fn other_text_is_not_a_profile() {
 	let newer = r#"{"format": "deadeye-profiles", "version": 99, "profiles": []}"#;
 	assert_eq!(parse_profiles(newer, None), Err(ImportError::Newer));
 }
+
+#[test]
+fn a_profile_of_version_1_has_straight_bars() {
+	let directory = TemporaryDirectory::new();
+	let library = ProfileLibrary::in_data_directory(directory.path());
+	library.create("Sniper", &green_crosshair()).unwrap();
+	let path = directory.path().join("profiles/Sniper.json");
+	let text = fs::read_to_string(&path).unwrap();
+	assert!(text.contains(r#""version": 2"#) && text.contains("is_angled"));
+	let old: String = text
+		.replace(r#""version": 2"#, r#""version": 1"#)
+		.lines()
+		.filter(|line| !line.contains("is_angled"))
+		.collect();
+	fs::write(&path, old).unwrap();
+	assert_eq!(library.load("Sniper"), green_crosshair());
+}

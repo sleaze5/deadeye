@@ -1,12 +1,15 @@
 use std::array;
+use std::f32::consts::FRAC_1_SQRT_2;
+use std::iter;
 use std::ops::Range;
 
 use crate::crosshair::{Bars, Color, Crosshair, Dot, Outline, Shape};
 
-const SAMPLES_PER_AXIS: usize = 4;
+/// Fewer samples would make a thin angled bar visibly thinner.
+const SAMPLES_PER_AXIS: usize = 8;
 const SAMPLES_PER_PIXEL: usize = SAMPLES_PER_AXIS * SAMPLES_PER_AXIS;
 /// No point of a pixel is farther from its center: half of the square root of 2.
-const PIXEL_RADIUS: f32 = std::f32::consts::FRAC_1_SQRT_2;
+const PIXEL_RADIUS: f32 = FRAC_1_SQRT_2;
 
 /// The rounding of the lengths can keep the first smaller crosshair too large.
 const MAX_REDUCTIONS: usize = 8;
@@ -92,8 +95,10 @@ pub fn render_crosshair(crosshair: &Crosshair, scale_factor: f32) -> CrosshairIm
 			.into_iter()
 			.flatten()
 			.collect();
-	let centered_stroke_px = if crosshair.bars.is_any_visible() {
-		crosshair.bars.thickness_px
+	let bars = &crosshair.bars;
+	// Angled bars look the same around the middle and around the corner of a pixel.
+	let centered_stroke_px = if bars.is_any_visible() && !bars.is_angled {
+		bars.thickness_px
 	} else {
 		crosshair.dot.size_px
 	};
@@ -102,13 +107,17 @@ pub fn render_crosshair(crosshair: &Crosshair, scale_factor: f32) -> CrosshairIm
 	let reach = layers.iter().map(Layer::reach).fold(0.0, f32::max).ceil() as usize;
 	let side_length = 2 * (reach + 1) + odd_stroke_pixel;
 	let center = side_length as f32 / 2.0;
-	let pixels = (0..side_length * side_length)
-		.map(|index| {
-			let left = (index % side_length) as f32 - center;
-			let top = (index / side_length) as f32 - center;
-			render_pixel(&layers, left, top)
-		})
-		.collect();
+	let mut pixels = Vec::with_capacity(side_length * side_length);
+	for row in 0..side_length {
+		let mut column = 0;
+		while column < side_length {
+			let (left, top) = (column as f32 - center, row as f32 - center);
+			let (pixel, length) = render_run(&layers, left, top);
+			let length = length.min(side_length - column);
+			pixels.extend(iter::repeat_n(pixel, length));
+			column += length;
+		}
+	}
 	CrosshairImage { side_length, pixels }
 }
 
@@ -167,7 +176,8 @@ fn bars_layer(crosshair: &Crosshair, scale_factor: f32) -> Option<Layer> {
 	.filter_map(|(is_shown, bar)| is_shown.then_some(bar))
 	.collect();
 	let fill = premultiply(bars.color, bars.opacity_percent);
-	Some(Layer::new(shapes, fill, &bars.outline, scale_factor))
+	let layer = Layer::new(shapes, fill, &bars.outline, scale_factor);
+	Some(Layer { is_angled: bars.is_angled, ..layer })
 }
 
 fn dot_layer(crosshair: &Crosshair, scale_factor: f32) -> Option<Layer> {
@@ -193,19 +203,35 @@ pub fn scaled(length_px: i32, scale_factor: f32) -> f32 {
 	(length_px as f32 * scale_factor).round().max(shortest)
 }
 
+/// The color of a pixel, and the number of pixels from there to the right that surely
+/// have the same color. Most of an image is far from every edge.
+#[expect(
+	clippy::cast_possible_truncation,
+	clippy::cast_sign_loss,
+	reason = "The distance is positive, and the cast saturates."
+)]
+fn render_run(layers: &[Layer], left: f32, top: f32) -> (u32, usize) {
+	let (center_x, center_y) = (left + 0.5, top + 0.5);
+	let distance = layers
+		.iter()
+		.map(|layer| layer.distance_to_edge(center_x, center_y))
+		.fold(f32::INFINITY, f32::min);
+	// An edge that is farther than the radius of a pixel does not cross the pixel, and
+	// comes at most 1 closer with each pixel to the right.
+	if distance > PIXEL_RADIUS {
+		let color = color_at(layers, center_x, center_y);
+		(to_pixel(color), (distance - PIXEL_RADIUS).ceil() as usize)
+	} else {
+		(to_pixel(average_color(layers, left, top)), 1)
+	}
+}
+
 #[expect(
 	clippy::cast_possible_truncation,
 	clippy::cast_sign_loss,
 	reason = "A channel is from 0 to 255."
 )]
-fn render_pixel(layers: &[Layer], left: f32, top: f32) -> u32 {
-	let has_one_color =
-		layers.iter().all(|layer| layer.has_one_color_around(left + 0.5, top + 0.5));
-	let color = if has_one_color {
-		color_at(layers, left + 0.5, top + 0.5)
-	} else {
-		average_color(layers, left, top)
-	};
+fn to_pixel(color: PremultipliedRgba) -> u32 {
 	let [red, green, blue, alpha] =
 		color.map(|channel| (channel * 255.0).round() as u32);
 	alpha << 24 | red << 16 | green << 8 | blue
@@ -240,6 +266,8 @@ fn premultiply(color: Color, opacity_percent: i32) -> PremultipliedRgba {
 
 struct Layer {
 	shapes: Vec<RoundedRectangle>,
+	/// Turns the shapes by 45° around the center.
+	is_angled: bool,
 	fill: PremultipliedRgba,
 	outline: PremultipliedRgba,
 	/// Zero without an outline.
@@ -255,6 +283,7 @@ impl Layer {
 	) -> Self {
 		Self {
 			shapes,
+			is_angled: false,
 			fill,
 			outline: premultiply(outline.color, outline.opacity_percent),
 			outline_thickness: if outline.is_shown {
@@ -276,15 +305,18 @@ impl Layer {
 		}
 	}
 
-	/// A distance changes at most as much as the position, so an edge that is farther
-	/// than the radius of a pixel never crosses it.
-	fn has_one_color_around(&self, center_x: f32, center_y: f32) -> bool {
-		let distance = self.distance_to_nearest_shape(center_x, center_y);
-		distance.abs() > PIXEL_RADIUS
-			&& (distance - self.outline_thickness).abs() > PIXEL_RADIUS
+	/// The distance to the nearest change of the color, or less.
+	fn distance_to_edge(&self, x: f32, y: f32) -> f32 {
+		let distance = self.distance_to_nearest_shape(x, y);
+		distance.abs().min((distance - self.outline_thickness).abs())
 	}
 
 	fn distance_to_nearest_shape(&self, x: f32, y: f32) -> f32 {
+		let (x, y) = if self.is_angled {
+			((x + y) * FRAC_1_SQRT_2, (y - x) * FRAC_1_SQRT_2)
+		} else {
+			(x, y)
+		};
 		self.shapes
 			.iter()
 			.map(|shape| shape.signed_distance(x, y))
@@ -292,16 +324,19 @@ impl Layer {
 	}
 
 	fn reach(&self) -> f32 {
-		let farthest_edge = self
-			.shapes
+		self.shapes
 			.iter()
 			.map(|shape| {
-				let horizontal = shape.center_x.abs() + shape.half_width;
-				let vertical = shape.center_y.abs() + shape.half_height;
-				horizontal.max(vertical)
+				let outline = self.outline_thickness;
+				let horizontal = shape.center_x.abs() + shape.half_width + outline;
+				let vertical = shape.center_y.abs() + shape.half_height + outline;
+				if self.is_angled {
+					(horizontal + vertical) * FRAC_1_SQRT_2
+				} else {
+					horizontal.max(vertical)
+				}
 			})
-			.fold(0.0, f32::max);
-		farthest_edge + self.outline_thickness
+			.fold(0.0, f32::max)
 	}
 }
 
@@ -324,7 +359,9 @@ impl RoundedRectangle {
 		if self.corner_radius == 0.0 {
 			return outside_x.max(outside_y);
 		}
-		outside_x.max(0.0).hypot(outside_y.max(0.0)) + outside_x.max(outside_y).min(0.0)
-			- self.corner_radius
+		let (beyond_x, beyond_y) = (outside_x.max(0.0), outside_y.max(0.0));
+		// `hypot` is several times slower, and these lengths cannot overflow.
+		let distance = (beyond_x * beyond_x + beyond_y * beyond_y).sqrt();
+		distance + outside_x.max(outside_y).min(0.0) - self.corner_radius
 	}
 }

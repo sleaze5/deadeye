@@ -30,6 +30,9 @@ pub struct Bars {
 	pub has_bottom: bool,
 	pub has_left: bool,
 	pub has_right: bool,
+	/// Turns the bars by 45° to the right, so that the top bar points to the top right
+	/// corner of the monitor.
+	pub is_angled: bool,
 	pub color: Color,
 	pub length_px: i32,
 	pub thickness_px: i32,
@@ -96,6 +99,7 @@ impl Default for Bars {
 			has_bottom: true,
 			has_left: true,
 			has_right: true,
+			is_angled: false,
 			color: Color::WHITE,
 			length_px: 6,
 			thickness_px: 1,
